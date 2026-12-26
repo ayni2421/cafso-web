@@ -52,15 +52,19 @@ table{width:100%;border-collapse:collapse;font-size:.85rem}
 th{background:#f8fafc;padding:.6rem .9rem;text-align:left;font-weight:600;color:#374151;border-bottom:2px solid #e2e8f0;font-size:.75rem;text-transform:uppercase;letter-spacing:.04em}
 td{padding:.65rem .9rem;border-bottom:1px solid #f1f5f9;color:#374151}
 tr:hover td{background:#f8fafc}
-@media(max-width:768px){.grid2,.grid3,.grid4{grid-template-columns:1fr}.fr{grid-template-columns:1fr}.nav-top .hide-mobile{display:none}}
+.grid2>*{min-width:0}
+.app-nav{padding:.8rem 1.5rem}
+@media(max-width:768px){.grid2,.grid3,.grid4{grid-template-columns:1fr}.fr{grid-template-columns:1fr}.hide-mobile{display:none}.app-nav{padding:.7rem .9rem}}
 </style>
 </head>
 <body>
 <div id="root"></div>
 <script type="text/babel">
 const {useState,useEffect,useCallback}=React;
-const ID='http://localhost:4001';
-const ASSET='http://localhost:4002';
+const API_HOST=window.location.hostname||'localhost';
+const API='http://'+API_HOST+':4000';
+const ID=API;
+const ASSET=API;
 
 /* ── Auth ─────────────────────────────────────────────────────── */
 const auth={
@@ -70,6 +74,17 @@ const auth={
   set:(tokens,user)=>{sessionStorage.setItem('t',tokens.accessToken);localStorage.setItem('u',JSON.stringify(user));localStorage.setItem('o',user.memberships?.[0]?.orgId||'');},
   clear:()=>{sessionStorage.clear();localStorage.removeItem('u');localStorage.removeItem('o');}
 };
+
+/* Password input with a Show/Hide toggle. */
+function PasswordInput({value,onChange,placeholder}){
+  const[show,setShow]=useState(false);
+  return(
+    <div style={{position:'relative'}}>
+      <input type={show?'text':'password'} value={value} onChange={onChange} placeholder={placeholder} required style={{paddingRight:62}}/>
+      <button type="button" onClick={()=>setShow(s=>!s)} aria-label={show?'Hide password':'Show password'} style={{position:'absolute',right:6,top:'50%',transform:'translateY(-50%)',background:'transparent',border:'none',color:'#1e40af',fontWeight:600,fontSize:'.75rem',cursor:'pointer',padding:'4px 8px'}}>{show?'Hide':'Show'}</button>
+    </div>
+  );
+}
 
 /* ── Router ───────────────────────────────────────────────────── */
 function useRoute(){
@@ -84,18 +99,18 @@ function AppNav({user,navigate}){
   const m=user?.memberships?.[0];
   const rc={ORG_ADMIN:'#7c3aed',DISPATCHER:'#1e40af',TECHNICIAN:'#0d9488',SUPERVISOR:'#b45309',ASSET_MANAGER:'#16a34a',INVENTORY_MANAGER:'#dc2626',REQUESTER:'#64748b',MAINTENANCE_MANAGER:'#9333ea'};
   return(
-    <nav style={{background:'#0f172a',color:'#fff',padding:'.8rem 1.5rem',display:'flex',justifyContent:'space-between',alignItems:'center',boxShadow:'0 2px 8px rgba(0,0,0,.3)'}}>
+    <nav className="app-nav" style={{background:'#0f172a',color:'#fff',display:'flex',justifyContent:'space-between',alignItems:'center',boxShadow:'0 2px 8px rgba(0,0,0,.3)'}}>
       <div style={{display:'flex',alignItems:'center',gap:12}}>
         <div style={{width:36,height:36,background:'linear-gradient(135deg,#1e40af,#0d9488)',borderRadius:10,display:'flex',alignItems:'center',justifyContent:'center',fontWeight:900,color:'#fff',fontSize:16}}>C</div>
         <div>
-          <div style={{fontWeight:700,fontSize:'.92rem',letterSpacing:'-.01em'}}>CAFSO Network</div>
-          <div style={{fontSize:'.7rem',color:'#94a3b8'}}>{m?.orgName||'Organization'}</div>
+          <div style={{fontWeight:700,fontSize:'.92rem',letterSpacing:'-.01em',whiteSpace:'nowrap'}}>CAFSO Network</div>
+          <div className="hide-mobile" style={{fontSize:'.7rem',color:'#94a3b8'}}>{m?.orgName||'Organization'}</div>
         </div>
       </div>
       <div style={{display:'flex',alignItems:'center',gap:12}}>
-        <span style={{background:rc[m?.role]||'#1e40af',padding:'3px 10px',borderRadius:99,fontSize:'.71rem',fontWeight:700,color:'#fff'}}>{(m?.role||'').replace(/_/g,' ')}</span>
-        <span style={{fontSize:'.85rem',fontWeight:500,color:'#e2e8f0'}}>{user?.fullName}</span>
-        <button className="btn btn-ghost btn-sm" onClick={()=>{auth.clear();navigate('/');}}>Sign out</button>
+        <span className="hide-mobile" style={{background:rc[m?.role]||'#1e40af',padding:'3px 10px',borderRadius:99,fontSize:'.71rem',fontWeight:700,color:'#fff',whiteSpace:'nowrap'}}>{(m?.role||'').replace(/_/g,' ')}</span>
+        <span className="hide-mobile" style={{fontSize:'.85rem',fontWeight:500,color:'#e2e8f0'}}>{user?.fullName}</span>
+        <button className="btn btn-ghost btn-sm" style={{whiteSpace:'nowrap'}} onClick={()=>{auth.clear();navigate('/');}}>Sign out</button>
       </div>
     </nav>
   );
@@ -103,9 +118,10 @@ function AppNav({user,navigate}){
 
 /* ── Stat Card ─────────────────────────────────────────────────── */
 function Stat({label,value,color='#1e40af',bg='#dbeafe',sub}){
+  const long=typeof value==='string'&&value.length>12;
   return(
     <div className="card" style={{padding:'1.1rem',textAlign:'center'}}>
-      <div style={{fontSize:'1.9rem',fontWeight:800,color,lineHeight:1,marginBottom:3}}>{value}</div>
+      <div style={{fontSize:long?'1.05rem':'1.9rem',fontWeight:800,color,lineHeight:long?1.3:1,marginBottom:3,wordBreak:'break-word'}}>{value}</div>
       <div style={{fontSize:'.82rem',fontWeight:600,color:'#374151',marginBottom:2}}>{label}</div>
       {sub&&<div style={{fontSize:'.72rem',color:'#94a3b8'}}>{sub}</div>}
     </div>
@@ -157,7 +173,7 @@ function Landing({navigate}){
             <span style={{fontWeight:800,color:'#fff',fontSize:'1rem',letterSpacing:'-.02em'}}>CAFSO Network</span>
           </div>
           <div style={{display:'flex',alignItems:'center',gap:12}}>
-            <a href="http://localhost:4001/api/docs" target="_blank" className="btn btn-ghost btn-sm hide-mobile" style={{fontSize:'.78rem'}}>API Docs</a>
+            <a href={API+'/api/docs'} target="_blank" className="btn btn-ghost btn-sm hide-mobile" style={{fontSize:'.78rem'}}>API Docs</a>
             <button className="btn btn-ghost btn-sm" onClick={()=>navigate('/login')}>Sign In</button>
             <button className="btn btn-teal btn-sm" onClick={()=>navigate('/register')}>Get Started</button>
           </div>
@@ -183,7 +199,7 @@ function Landing({navigate}){
           </div>
           {/* Tech badges */}
           <div style={{display:'flex',flexWrap:'wrap',gap:8,justifyContent:'center'}}>
-            {['NestJS','Next.js','PostgreSQL','RabbitMQ','Redis','Prisma ORM','FastAPI','Docker','JWT + RBAC','Event-Driven'].map(t=>(
+            {['Node.js','Express.js','React.js','SQLite','JWT + RBAC','REST API','OpenAPI','Multi-tenant'].map(t=>(
               <span key={t} style={{background:'rgba(255,255,255,.08)',border:'1px solid rgba(255,255,255,.15)',borderRadius:99,padding:'4px 12px',fontSize:'.75rem',color:'#cbd5e1',fontWeight:500}}>{t}</span>
             ))}
           </div>
@@ -293,20 +309,19 @@ function Landing({navigate}){
       <div className="section" style={{background:'#0f172a',color:'#fff'}}>
         <div className="container">
           <div style={{textAlign:'center',marginBottom:'2.5rem'}}>
-            <h2 style={{fontSize:'2rem',fontWeight:800,color:'#fff',marginBottom:'.75rem'}}>Microservice Architecture</h2>
-            <p style={{color:'#94a3b8',fontSize:'1rem'}}>7 independently deployable services, connected via domain events.</p>
+            <h2 style={{fontSize:'2rem',fontWeight:800,color:'#fff',marginBottom:'.75rem'}}>Platform Services</h2>
+            <p style={{color:'#94a3b8',fontSize:'1rem'}}>Identity, assets and maintenance run in one backend service. Other modules are planned.</p>
           </div>
           <div className="grid4" style={{gap:'.75rem',marginBottom:'2rem'}}>
             {[
-              {n:'S1',name:'Identity & Tenant',port:4001,desc:'Auth, JWT, RBAC, multi-tenancy, audit'},
-              {n:'S2',name:'Asset & Maintenance',port:4002,desc:'Assets, sites, maintenance plans, tasks'},
+              {n:'API',name:'Identity, Assets & Maintenance',port:4000,desc:'Auth, JWT, RBAC, multi-tenancy, audit, assets, photos, maintenance plans'},
               {n:'S3',name:'Work Order & Dispatch',port:4003,desc:'WOs, technicians, AI dispatch'},
               {n:'S4',name:'Field Execution',port:4004,desc:'Mobile jobs, checklists, evidence'},
               {n:'S5',name:'Inventory & Procurement',port:4005,desc:'Parts, stock, reservations, suppliers'},
               {n:'S6',name:'Contract & SLA',port:4006,desc:'SLA timers, escalation, notifications'},
               {n:'S7',name:'AI & Analytics',port:4007,desc:'Risk scoring, metrics, dispatch eval'},
             ].map(s=>(
-              <a key={s.n} href={'http://localhost:'+s.port+'/api/docs'} target="_blank"
+              <a key={s.n} href={'http://'+API_HOST+':'+s.port+'/api/docs'} target="_blank"
                 style={{background:'rgba(255,255,255,.05)',border:'1px solid rgba(255,255,255,.1)',borderRadius:10,padding:'1rem',textDecoration:'none',color:'#fff',display:'block',transition:'background .2s'}}
                 onMouseEnter={e=>e.currentTarget.style.background='rgba(255,255,255,.1)'}
                 onMouseLeave={e=>e.currentTarget.style.background='rgba(255,255,255,.05)'}>
@@ -376,7 +391,7 @@ function Register({navigate}){
       if(!data.success){setError(data.message||'Registration failed');return;}
       setSuccess(true);
       setTimeout(()=>navigate('/login'),3000);
-    }catch{setError('Cannot connect to Identity Service. Make sure it is running on port 4001.');}
+    }catch{setError('Cannot connect to the backend. Make sure it is running on port 4000.');}
     finally{setLoading(false);}
   }
 
@@ -386,9 +401,9 @@ function Register({navigate}){
       <div style={{background:'#0f172a',padding:'1rem 1.5rem',display:'flex',alignItems:'center',justifyContent:'space-between'}}>
         <div style={{display:'flex',alignItems:'center',gap:10,cursor:'pointer'}} onClick={()=>navigate('/')}>
           <div style={{width:32,height:32,background:'linear-gradient(135deg,#1e40af,#0d9488)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center',fontWeight:900,color:'#fff',fontSize:14}}>C</div>
-          <span style={{fontWeight:800,color:'#fff',fontSize:'.95rem'}}>CAFSO Network</span>
+          <span style={{fontWeight:800,color:'#fff',fontSize:'.95rem',whiteSpace:'nowrap'}}>CAFSO Network</span>
         </div>
-        <button className="btn btn-ghost btn-sm" onClick={()=>navigate('/login')}>Already registered? Sign in</button>
+        <button className="btn btn-ghost btn-sm" onClick={()=>navigate('/login')}><span className="hide-mobile">Already registered? </span>Sign in</button>
       </div>
 
       <div style={{flex:1,display:'flex',alignItems:'flex-start',justifyContent:'center',padding:'2rem 1rem',gap:'2rem',flexWrap:'wrap'}}>
@@ -423,14 +438,13 @@ function Register({navigate}){
           {success?(
             <div className="success-box">
               <div style={{fontSize:'2.5rem',marginBottom:12}}>&#10003;</div>
-              <div style={{fontWeight:700,fontSize:'1.1rem',marginBottom:6}}>Registration Submitted!</div>
-              <div style={{fontSize:'.875rem',color:'#166534',marginBottom:8}}>Your organization is now <strong>pending verification</strong> by a Platform Administrator.</div>
+              <div style={{fontWeight:700,fontSize:'1.1rem',marginBottom:6}}>Organization Registered!</div>
+              <div style={{fontSize:'.875rem',color:'#166534',marginBottom:8}}>Your account is ready as the OrgAdmin.</div>
               <div style={{fontSize:'.82rem',color:'#14532d',background:'#dcfce7',borderRadius:8,padding:'10px 12px',textAlign:'left',marginBottom:8}}>
                 <strong>What happens next:</strong><br/>
-                1. A Platform Admin will review your registration details<br/>
-                2. Your business registration number will be verified<br/>
-                3. You will receive approval confirmation<br/>
-                4. Once approved, you can invite your team members
+                1. Sign in with your email and password<br/>
+                2. Invite team members from your admin dashboard<br/>
+                3. Share each invitation link with the invited person
               </div>
               <div style={{fontSize:'.78rem',color:'#166534'}}>Redirecting to login in 3 seconds...</div>
             </div>
@@ -464,7 +478,7 @@ function Register({navigate}){
                 </div>
                 <div className="fr">
                   <div className="fg">
-                    <label>Business Reg. / Trade License No. <span style={{color:'#94a3b8',fontWeight:400,fontSize:'.72rem'}}>(for verification)</span></label>
+                    <label>Business Reg. No.</label>
                     <input value={form.businessRegNumber} onChange={e=>update('businessRegNumber',e.target.value)} placeholder="e.g. AA/12345/2015"/>
                   </div>
                   <div className="fg">
@@ -475,7 +489,7 @@ function Register({navigate}){
                 <div className="fr">
                   <div className="fg">
                     <label>Website <span style={{color:'#94a3b8',fontWeight:400,fontSize:'.72rem'}}>(optional)</span></label>
-                    <input value={form.website} onChange={e=>update('website',e.target.value)} placeholder="https://yourcompany.com"/>
+                    <input value={form.website} onChange={e=>update('website',e.target.value)} placeholder="https://company.com"/>
                   </div>
                   <div className="fg">
                     <label>Address / City</label>
@@ -497,11 +511,11 @@ function Register({navigate}){
                 <div className="fr">
                   <div className="fg">
                     <label>Password <span style={{color:'#94a3b8',fontWeight:400,fontSize:'.72rem'}}>(min 10 chars)</span></label>
-                    <input type="password" value={form.password} onChange={e=>update('password',e.target.value)} placeholder="Min 10 chars, Aa1@..." required/>
+                    <PasswordInput value={form.password} onChange={e=>update('password',e.target.value)} placeholder="Min 10 chars, Aa1@..."/>
                   </div>
                   <div className="fg">
                     <label>Confirm Password</label>
-                    <input type="password" value={form.confirmPassword} onChange={e=>update('confirmPassword',e.target.value)} placeholder="Repeat password" required/>
+                    <PasswordInput value={form.confirmPassword} onChange={e=>update('confirmPassword',e.target.value)} placeholder="Repeat password"/>
                   </div>
                 </div>
                 <div style={{display:'flex',alignItems:'center',gap:6,background:'#fef9c3',border:'1px solid #fde68a',borderRadius:8,padding:'8px 12px',fontSize:'.78rem',color:'#92400e'}}>
@@ -539,7 +553,7 @@ function Login({navigate}){
       if(!data.success){setError(data.message||'Login failed. Check your email and password.');return;}
       auth.set(data.data.tokens,data.data.user);
       navigate('/dashboard');
-    }catch{setError('Cannot connect to Identity Service (port 4001). Make sure the service is running.');}
+    }catch{setError('Cannot connect to the backend (port 4000). Make sure the service is running.');}
     finally{setLoading(false);}
   }
 
@@ -548,9 +562,9 @@ function Login({navigate}){
       <div style={{background:'#0f172a',padding:'1rem 1.5rem',display:'flex',alignItems:'center',justifyContent:'space-between'}}>
         <div style={{display:'flex',alignItems:'center',gap:10,cursor:'pointer'}} onClick={()=>navigate('/')}>
           <div style={{width:32,height:32,background:'linear-gradient(135deg,#1e40af,#0d9488)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center',fontWeight:900,color:'#fff',fontSize:14}}>C</div>
-          <span style={{fontWeight:800,color:'#fff',fontSize:'.95rem'}}>CAFSO Network</span>
+          <span style={{fontWeight:800,color:'#fff',fontSize:'.95rem',whiteSpace:'nowrap'}}>CAFSO Network</span>
         </div>
-        <button className="btn btn-ghost btn-sm" onClick={()=>navigate('/register')}>No account? Register</button>
+        <button className="btn btn-ghost btn-sm" onClick={()=>navigate('/register')}><span className="hide-mobile">No account? </span>Register</button>
       </div>
 
       <div style={{flex:1,display:'flex',alignItems:'center',justifyContent:'center',padding:'2rem 1rem'}}>
@@ -569,7 +583,7 @@ function Login({navigate}){
               </div>
               <div className="fg">
                 <label>Password</label>
-                <input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Your password" required/>
+                <PasswordInput value={password} onChange={e=>setPassword(e.target.value)} placeholder="Your password"/>
               </div>
               {error&&<div className="err">{error}</div>}
               <button type="submit" className="btn btn-primary" style={{width:'100%',padding:'.8rem',fontSize:'1rem',opacity:loading?.7:1}} disabled={loading}>
@@ -581,7 +595,7 @@ function Login({navigate}){
             <div style={{background:'#f8fafc',borderRadius:10,padding:'1rem',border:'1px solid #e2e8f0'}}>
               <div style={{fontSize:'.78rem',fontWeight:700,color:'#64748b',marginBottom:8}}>New to CAFSO?</div>
               <p style={{fontSize:'.8rem',color:'#64748b',lineHeight:1.55,marginBottom:10}}>
-                If your organization is already registered, ask your OrgAdmin to invite you via email. You will receive a link to set your password and join.
+                If your organization is already registered, ask your OrgAdmin for an invitation link. Use the link to set your password and join.
               </p>
               <button className="btn btn-white btn-sm" style={{width:'100%'}} onClick={()=>navigate('/register')}>
                 Register a new organization
@@ -614,20 +628,29 @@ function JCard({job,children}){
 
 /* ── Admin Dashboard ── */
 function AdminDash({user,navigate}){
-  const[st,setSt]=useState({4001:'...',4002:'...',4003:'...',4004:'...',4005:'...',4006:'...',4007:'...'});
+  const[st,setSt]=useState({4000:'...',4003:'...',4004:'...',4005:'...',4006:'...',4007:'...'});
   const[members,setMembers]=useState([]);
   const[inviteForm,setInviteForm]=useState({email:'',role:'TECHNICIAN'});
   const[inviteMsg,setInviteMsg]=useState('');
   const[inviteErr,setInviteErr]=useState('');
+  const[inviteLink,setInviteLink]=useState('');
   const[showInvite,setShowInvite]=useState(false);
   const m=user?.memberships?.[0];
 
-  const svcNames={4001:'Identity & Tenant',4002:'Asset & Maintenance',4003:'Work Order & Dispatch',4004:'Field Execution',4005:'Inventory & Procurement',4006:'Contract & SLA',4007:'AI & Analytics'};
+  const loadMembers=useCallback(()=>{
+    if(!m?.orgId) return;
+    fetch(ID+'/api/v1/organizations/'+m.orgId+'/members',{headers:{'Authorization':'Bearer '+auth.getToken(),'X-Org-Id':m.orgId}})
+      .then(r=>r.json()).then(d=>{if(d.success)setMembers(d.data);}).catch(()=>{});
+  },[m?.orgId]);
+
+  useEffect(()=>{loadMembers();},[loadMembers]);
+
+  const svcNames={4000:'Identity, Assets & Maintenance',4003:'Work Order & Dispatch',4004:'Field Execution',4005:'Inventory & Procurement',4006:'Contract & SLA',4007:'AI & Analytics'};
 
   const check=useCallback(()=>{
-    [4001,4002,4003,4004,4005,4006,4007].forEach(p=>{
+    [4000,4003,4004,4005,4006,4007].forEach(p=>{
       const ctrl=new AbortController();setTimeout(()=>ctrl.abort(),2500);
-      fetch('http://localhost:'+p+(p===4007?'/health':'/api/health/live'),{signal:ctrl.signal})
+      fetch('http://'+API_HOST+':'+p+'/api/health/live',{signal:ctrl.signal})
         .then(r=>setSt(s=>({...s,[p]:r.ok?'Running':'Error'}))).catch(()=>setSt(s=>({...s,[p]:'Offline'})));
     });
   },[]);
@@ -644,9 +667,9 @@ function AdminDash({user,navigate}){
       });
       const data=await res.json();
       if(!data.success){setInviteErr(data.message||'Invite failed');return;}
-      setInviteMsg('Invitation sent to '+inviteForm.email+' as '+inviteForm.role+'.');
+      setInviteMsg(data.message||('Invitation created for '+inviteForm.email+'.'));
+      setInviteLink(data.data?.inviteUrl||'');
       setInviteForm({email:'',role:'TECHNICIAN'});
-      setTimeout(()=>setShowInvite(false),2000);
     }catch{setInviteErr('Cannot connect to server.');}
   }
 
@@ -661,7 +684,7 @@ function AdminDash({user,navigate}){
             <h1 style={{fontSize:'1.3rem',fontWeight:800,color:'#0f172a'}}>Admin Dashboard</h1>
             <p style={{color:'#64748b',fontSize:'.85rem',marginTop:2}}>Organization overview &amp; team management</p>
           </div>
-          <button className="btn btn-primary" onClick={()=>setShowInvite(!showInvite)}>+ Invite Team Member</button>
+          <button className="btn btn-primary" onClick={()=>{setShowInvite(!showInvite);setInviteErr('');setInviteMsg('');setInviteLink('');}}>+ Invite Team Member</button>
         </div>
 
         {showInvite&&(
@@ -687,9 +710,16 @@ function AdminDash({user,navigate}){
               </div>
               {inviteErr&&<div className="err">{inviteErr}</div>}
               {inviteMsg&&<div style={{background:'#f0fdf4',border:'1px solid #bbf7d0',color:'#166534',padding:'10px 12px',borderRadius:8,fontSize:'.85rem',marginBottom:'1rem'}}>{inviteMsg}</div>}
+              {inviteLink&&(
+                <div style={{background:'#f0f9ff',border:'1px solid #bae6fd',borderRadius:8,padding:'10px 12px',marginBottom:'1rem'}}>
+                  <div style={{fontSize:'.78rem',fontWeight:700,color:'#0c4a6e',marginBottom:6}}>Invitation link — share it with the invited person. No email is sent automatically.</div>
+                  <input readOnly value={inviteLink} onFocus={e=>e.target.select()} style={{fontSize:'.78rem',fontFamily:'monospace'}}/>
+                  <button type="button" className="btn btn-white btn-sm" style={{marginTop:8}} onClick={()=>{navigator.clipboard?.writeText(inviteLink);}}>Copy Link</button>
+                </div>
+              )}
               <div style={{display:'flex',gap:8}}>
-                <button type="submit" className="btn btn-primary">Send Invitation</button>
-                <button type="button" className="btn btn-white" onClick={()=>{setShowInvite(false);setInviteErr('');setInviteMsg('');}}>Cancel</button>
+                <button type="submit" className="btn btn-primary">Create Invitation</button>
+                <button type="button" className="btn btn-white" onClick={()=>{setShowInvite(false);setInviteErr('');setInviteMsg('');setInviteLink('');}}>Cancel</button>
               </div>
             </form>
           </div>
@@ -700,28 +730,54 @@ function AdminDash({user,navigate}){
             <span style={{fontSize:20,flexShrink:0}}>&#9203;</span>
             <div>
               <div style={{fontWeight:700,color:'#92400e',marginBottom:3}}>Organization Pending Verification</div>
-              <div style={{fontSize:'.85rem',color:'#92400e'}}>Your organization is under review by a Platform Administrator. You can still invite team members and explore the system while you wait.</div>
+              <div style={{fontSize:'.85rem',color:'#92400e'}}>Your organization is marked Pending Verification. You can create invitations and use the system now.</div>
             </div>
           </div>
         )}
         <div className="grid4" style={{marginBottom:'1.25rem'}}>
           <Stat label="Organization" value={m?.orgName||'—'} color="#1e40af" bg="#dbeafe" sub="Active"/>
           <Stat label="Your Role" value="ORG ADMIN" color="#7c3aed" bg="#ede9fe" sub="Full access"/>
-          <Stat label="Services Up" value={Object.values(st).filter(x=>x==='Running').length+'/7'} color="#16a34a" bg="#dcfce7" sub="Microservices"/>
+          <Stat label="Services Up" value={Object.values(st).filter(x=>x==='Running').length+'/'+Object.values(st).length} color="#16a34a" bg="#dcfce7" sub="Services"/>
           <Stat label="Org ID" value={(m?.orgId||'').slice(0,8)+'...'} color="#64748b" bg="#f1f5f9" sub="Tenant identifier"/>
         </div>
+        <div className="grid2" style={{marginBottom:'1.25rem'}}>
+          <div className="card" style={{padding:'1.25rem'}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'1rem'}}>
+              <div style={{fontWeight:700,fontSize:'.95rem'}}>Microservice Status</div>
               <button className="btn btn-white btn-sm" onClick={check}>Refresh</button>
             </div>
+            <div style={{overflowX:'auto'}}>
             <table><thead><tr><th>Service</th><th>Port</th><th>Status</th><th>API</th></tr></thead><tbody>
-              {[4001,4002,4003,4004,4005,4006,4007].map(p=>(
+              {[4000,4003,4004,4005,4006,4007].map(p=>(
                 <tr key={p}>
                   <td style={{fontSize:'.82rem'}}>{svcNames[p]}</td>
                   <td style={{fontFamily:'monospace',color:'#94a3b8',fontSize:'.78rem'}}>:{p}</td>
                   <td><span className={'tag tag-'+(st[p]==='Running'?'green':st[p]==='Offline'?'gray':'yellow')} style={{fontSize:'.68rem'}}>{st[p]}</span></td>
-                  <td><a href={'http://localhost:'+p+'/api/docs'} target="_blank" style={{color:'#1e40af',fontSize:'.75rem'}}>Docs</a></td>
+                  <td><a href={'http://'+API_HOST+':'+p+'/api/docs'} target="_blank" style={{color:'#1e40af',fontSize:'.75rem'}}>Docs</a></td>
                 </tr>
               ))}
             </tbody></table>
+            </div>
+          </div>
+
+          <div className="card" style={{padding:'1.25rem'}}>
+            <div style={{fontWeight:700,fontSize:'.95rem',marginBottom:'1rem'}}>Team Members ({members.length})</div>
+            {members.length===0?(
+              <div style={{fontSize:'.85rem',color:'#94a3b8'}}>No members loaded yet.</div>
+            ):(
+              <div style={{overflowX:'auto'}}>
+              <table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Joined</th></tr></thead><tbody>
+                {members.map(mm=>(
+                  <tr key={mm.id}>
+                    <td style={{fontWeight:600,fontSize:'.82rem'}}>{mm.fullName}</td>
+                    <td style={{fontSize:'.8rem',color:'#64748b'}}>{mm.email}</td>
+                    <td><span className="tag tag-purple" style={{fontSize:'.68rem'}}>{mm.role.replace(/_/g,' ')}</span></td>
+                    <td style={{fontSize:'.76rem',color:'#94a3b8'}}>{new Date(mm.joinedAt).toLocaleDateString()}</td>
+                  </tr>
+                ))}
+              </tbody></table>
+              </div>
+            )}
           </div>
 
           <div className="card" style={{padding:'1.25rem'}}>
@@ -949,35 +1005,140 @@ function SupervisorDash({user,navigate}){
   );
 }
 
+/* Small asset photo loaded with the auth header. */
+function AssetThumb({assetId,version}){
+  const[url,setUrl]=useState('');
+  useEffect(()=>{
+    let active=true;let obj='';
+    fetch(ASSET+'/api/v1/assets/'+assetId+'/photo?v='+encodeURIComponent(version||''),{headers:{'Authorization':'Bearer '+auth.getToken(),'X-Org-Id':auth.getOrgId()}})
+      .then(r=>r.ok?r.blob():null).then(b=>{if(active&&b){obj=URL.createObjectURL(b);setUrl(obj);}}).catch(()=>{});
+    return()=>{active=false;if(obj)URL.revokeObjectURL(obj);};
+  },[assetId,version]);
+  if(!url)return <span style={{fontSize:'.72rem',color:'#94a3b8'}}>Loading...</span>;
+  return <img src={url} alt="Asset photo" style={{width:64,height:46,objectFit:'cover',borderRadius:6,border:'1px solid #e2e8f0',display:'block'}}/>;
+}
+
 /* ── Asset Manager Dashboard ── */
 function AssetManagerDash({user,navigate}){
+  const role=user?.memberships?.[0]?.role||'';
+  const canManageAssets=['ORG_ADMIN','ASSET_MANAGER'].includes(role);
+  const canManagePlans=['ORG_ADMIN','ASSET_MANAGER','MAINTENANCE_MANAGER'].includes(role);
+  const today=new Date().toISOString().slice(0,10);
   const[showForm,setShowForm]=useState(false);
-  const[form,setForm]=useState({name:'',category:'MECHANICAL',manufacturer:'',model:'',serialNumber:'',assetCode:''});
+  const[form,setForm]=useState({name:'',category:'MECHANICAL',manufacturer:'',model:'',serialNumber:'',assetCode:'',photo:''});
+  const[photoName,setPhotoName]=useState('');
   const[assets,setAssets]=useState([]);
+  const[plans,setPlans]=useState([]);
   const[loading,setLoading]=useState(false);
   const[msg,setMsg]=useState('');
   const[err,setErr]=useState('');
+  const[showPlanForm,setShowPlanForm]=useState(false);
+  const[planForm,setPlanForm]=useState({assetId:'',title:'',planType:'PREVENTIVE',frequencyDays:90,nextDueDate:''});
+  const[planErr,setPlanErr]=useState('');
+  const[planMsg,setPlanMsg]=useState('');
+  const[planBusy,setPlanBusy]=useState('');
+  const[photoBusy,setPhotoBusy]=useState('');
+
+  const apiHeaders=()=>({'Content-Type':'application/json','Authorization':'Bearer '+auth.getToken(),'X-Org-Id':auth.getOrgId()});
+  const sortPlans=list=>[...list].sort((a,b)=>a.nextDueDate.localeCompare(b.nextDueDate));
 
   useEffect(()=>{
-    fetch(ASSET+'/api/v1/assets',{headers:{'Authorization':'Bearer '+auth.getToken(),'X-Org-Id':auth.getOrgId()}})
+    fetch(ASSET+'/api/v1/assets',{headers:apiHeaders()})
       .then(r=>r.json()).then(d=>{if(d.data)setAssets(d.data);}).catch(()=>{});
+    fetch(ASSET+'/api/v1/maintenance-plans',{headers:apiHeaders()})
+      .then(r=>r.json()).then(d=>{if(d.data)setPlans(sortPlans(d.data));}).catch(()=>{});
   },[]);
 
   const rc=r=>r>=75?'#dc2626':r>=50?'#d97706':r>=25?'#1e40af':'#16a34a';
-  const rl=r=>r>=75?'CRITICAL':r>=50?'HIGH':r>=25?'MEDIUM':'LOW';
+
+  function choosePhoto(e){
+    const file=e.target.files&&e.target.files[0];
+    if(!file)return;
+    setErr('');
+    if(!['image/jpeg','image/png','image/webp'].includes(file.type)){setErr('Asset photo must be a JPEG, PNG or WebP image.');e.target.value='';return;}
+    if(file.size>2*1024*1024){setErr('Asset photo must be 2 MB or smaller.');e.target.value='';return;}
+    const reader=new FileReader();
+    reader.onload=()=>{setForm(f=>({...f,photo:String(reader.result)}));setPhotoName(file.name);};
+    reader.onerror=()=>setErr('Could not read the photo file.');
+    reader.readAsDataURL(file);
+  }
 
   async function createAsset(e){
-    e.preventDefault();setErr('');setMsg('');setLoading(true);
+    e.preventDefault();setErr('');setMsg('');
+    if(!form.photo){setErr('Asset photo is required.');return;}
+    setLoading(true);
     try{
-      const res=await fetch(ASSET+'/api/v1/assets',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+auth.getToken(),'X-Org-Id':auth.getOrgId()},body:JSON.stringify(form)});
+      const res=await fetch(ASSET+'/api/v1/assets',{method:'POST',headers:apiHeaders(),body:JSON.stringify(form)});
       const data=await res.json();
-      if(!data.success&&!data.id){setErr(data.message||'Failed to create asset');return;}
+      if(!res.ok||!data.success){setErr(data.message||'Failed to create asset');return;}
+      const asset=data.data||data;
       setMsg('Asset registered successfully!');
-      setAssets(a=>[data,...a]);
-      setForm({name:'',category:'MECHANICAL',manufacturer:'',model:'',serialNumber:'',assetCode:''});
+      setAssets(a=>[asset,...a]);
+      setForm({name:'',category:'MECHANICAL',manufacturer:'',model:'',serialNumber:'',assetCode:'',photo:''});
+      setPhotoName('');
       setShowForm(false);
     }catch{setErr('Cannot connect to Asset Service.');}
     finally{setLoading(false);}
+  }
+
+  function changePhoto(asset,e){
+    const file=e.target.files&&e.target.files[0];
+    if(!file)return;
+    setErr('');setMsg('');
+    if(!['image/jpeg','image/png','image/webp'].includes(file.type)){setErr('Asset photo must be a JPEG, PNG or WebP image.');e.target.value='';return;}
+    if(file.size>2*1024*1024){setErr('Asset photo must be 2 MB or smaller.');e.target.value='';return;}
+    const reader=new FileReader();
+    reader.onload=async()=>{
+      setPhotoBusy(asset.id);
+      try{
+        const res=await fetch(ASSET+'/api/v1/assets/'+asset.id,{method:'PATCH',headers:apiHeaders(),body:JSON.stringify({photo:String(reader.result)})});
+        const data=await res.json();
+        if(!res.ok||!data.success){setErr(data.message||'Could not save the asset photo.');return;}
+        setAssets(list=>list.map(x=>x.id===asset.id?data.data:x));
+        setMsg(asset.hasPhoto?'Asset photo replaced.':'Asset photo added.');
+      }catch{setErr('Cannot connect to Asset Service.');}
+      finally{setPhotoBusy('');e.target.value='';}
+    };
+    reader.onerror=()=>setErr('Could not read the photo file.');
+    reader.readAsDataURL(file);
+  }
+
+  async function createPlan(e){
+    e.preventDefault();setPlanErr('');setPlanMsg('');setPlanBusy('new');
+    try{
+      const res=await fetch(ASSET+'/api/v1/maintenance-plans',{method:'POST',headers:apiHeaders(),body:JSON.stringify(planForm)});
+      const data=await res.json();
+      if(!res.ok||!data.success){setPlanErr(data.message||'Failed to create maintenance plan');return;}
+      setPlans(p=>sortPlans([data.data,...p]));
+      setPlanMsg('Maintenance plan created.');
+      setPlanForm({assetId:'',title:'',planType:'PREVENTIVE',frequencyDays:90,nextDueDate:''});
+      setShowPlanForm(false);
+    }catch{setPlanErr('Cannot connect to Asset Service.');}
+    finally{setPlanBusy('');}
+  }
+
+  async function updatePlan(id,body,okMsg){
+    setPlanErr('');setPlanMsg('');setPlanBusy(id);
+    try{
+      const res=await fetch(ASSET+'/api/v1/maintenance-plans/'+id,{method:'PATCH',headers:apiHeaders(),body:JSON.stringify(body)});
+      const data=await res.json();
+      if(!res.ok||!data.success){setPlanErr(data.message||'Could not update plan');return;}
+      setPlans(p=>sortPlans(p.map(x=>x.id===id?data.data:x)));
+      setPlanMsg(okMsg);
+    }catch{setPlanErr('Cannot connect to Asset Service.');}
+    finally{setPlanBusy('');}
+  }
+
+  async function completePlan(id){
+    setPlanErr('');setPlanMsg('');setPlanBusy(id);
+    try{
+      const res=await fetch(ASSET+'/api/v1/maintenance-plans/'+id+'/complete',{method:'POST',headers:apiHeaders()});
+      const data=await res.json();
+      if(!res.ok||!data.success){setPlanErr(data.message||'Could not record maintenance');return;}
+      setPlans(p=>sortPlans(p.map(x=>x.id===id?data.data:x)));
+      setPlanMsg('Maintenance recorded. Next due date is '+data.data.nextDueDate+'.');
+    }catch{setPlanErr('Cannot connect to Asset Service.');}
+    finally{setPlanBusy('');}
   }
 
   const sampleRisk=r=>{const scores={EXCELLENT:10,GOOD:25,FAIR:55,POOR:78,CRITICAL:92};return scores[r]||40;};
@@ -988,10 +1149,10 @@ function AssetManagerDash({user,navigate}){
       <div style={{maxWidth:1200,margin:'0 auto',padding:'1.5rem'}}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'1.25rem',flexWrap:'wrap',gap:12}}>
           <div><h1 style={{fontSize:'1.3rem',fontWeight:800,color:'#0f172a'}}>Asset Management</h1><p style={{color:'#64748b',fontSize:'.85rem',marginTop:2}}>Register and manage your organization assets</p></div>
-          <button className="btn btn-primary" onClick={()=>setShowForm(!showForm)}>+ Register Asset</button>
+          {canManageAssets&&<button className="btn btn-primary" onClick={()=>setShowForm(!showForm)}>+ Register Asset</button>}
         </div>
         {msg&&<div style={{background:'#f0fdf4',border:'1px solid #bbf7d0',color:'#166534',padding:'10px 14px',borderRadius:8,marginBottom:'1rem',fontSize:'.85rem'}}>{msg}</div>}
-        {showForm&&(
+        {canManageAssets&&showForm&&(
           <div className="card" style={{marginBottom:'1.25rem',padding:'1.5rem',border:'2px solid #1e40af'}}>
             <div style={{fontWeight:700,marginBottom:'1rem',color:'#0f172a'}}>Register New Asset</div>
             <form onSubmit={createAsset}>
@@ -1011,6 +1172,16 @@ function AssetManagerDash({user,navigate}){
                 <div className="fg"><label>Model</label><input value={form.model} onChange={e=>setForm({...form,model:e.target.value})} placeholder="CM5-5"/></div>
                 <div className="fg"><label>Serial Number</label><input value={form.serialNumber} onChange={e=>setForm({...form,serialNumber:e.target.value})} placeholder="SN-2024-001"/></div>
               </div>
+              <div className="fg">
+                <label>Asset Photo <span style={{color:'#dc2626',fontWeight:400,fontSize:'.72rem'}}>(required — JPEG, PNG or WebP, max 2 MB)</span></label>
+                <input type="file" accept="image/jpeg,image/png,image/webp" onChange={choosePhoto} required style={{padding:'.45rem',fontSize:'.82rem'}}/>
+                {form.photo&&(
+                  <div style={{marginTop:8,display:'flex',alignItems:'center',gap:10}}>
+                    <img src={form.photo} alt="Asset photo preview" style={{width:88,height:64,objectFit:'cover',borderRadius:6,border:'1px solid #e2e8f0'}}/>
+                    <span style={{fontSize:'.78rem',color:'#64748b'}}>{photoName}</span>
+                  </div>
+                )}
+              </div>
               {err&&<div className="err">{err}</div>}
               <div style={{display:'flex',gap:8}}>
                 <button type="submit" className="btn btn-primary" disabled={loading}>{loading?'Registering...':'Register Asset'}</button>
@@ -1020,13 +1191,84 @@ function AssetManagerDash({user,navigate}){
           </div>
         )}
         <div className="grid4" style={{marginBottom:'1.25rem'}}>
-          <Stat label="Total Assets" value={assets.length||'—'} color="#1e40af" bg="#dbeafe" sub="Registered"/>
-          <Stat label="Critical Risk" value={assets.filter(a=>sampleRisk(a.condition)>=75).length||'—'} color="#dc2626" bg="#fee2e2" sub="Score above 75"/>
-          <Stat label="Poor Condition" value={assets.filter(a=>a.condition==='POOR'||a.condition==='CRITICAL').length||'—'} color="#d97706" bg="#fef3c7" sub="Needs attention"/>
-          <Stat label="Active Plans" value="—" color="#16a34a" bg="#dcfce7" sub="PM schedules"/>
+          <Stat label="Total Assets" value={assets.length} color="#1e40af" bg="#dbeafe" sub="Registered"/>
+          <Stat label="Critical Risk" value={assets.filter(a=>sampleRisk(a.condition)>=75).length} color="#dc2626" bg="#fee2e2" sub="Score above 75"/>
+          <Stat label="Poor Condition" value={assets.filter(a=>a.condition==='POOR'||a.condition==='CRITICAL').length} color="#d97706" bg="#fef3c7" sub="Needs attention"/>
+          <Stat label="Active Plans" value={plans.filter(p=>p.status==='ACTIVE').length} color="#16a34a" bg="#dcfce7" sub="PM schedules"/>
+        </div>
+        <div className="card" style={{marginBottom:'1.25rem',padding:'1.25rem'}}>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'1rem',flexWrap:'wrap',gap:8}}>
+            <div style={{fontWeight:700,fontSize:'.95rem'}}>Maintenance Plans</div>
+            {canManagePlans&&<button className="btn btn-primary btn-sm" onClick={()=>setShowPlanForm(!showPlanForm)}>+ New Plan</button>}
+          </div>
+          {planMsg&&<div style={{background:'#f0fdf4',border:'1px solid #bbf7d0',color:'#166534',padding:'10px 14px',borderRadius:8,marginBottom:'1rem',fontSize:'.85rem'}}>{planMsg}</div>}
+          {planErr&&<div className="err">{planErr}</div>}
+          {canManagePlans&&showPlanForm&&(
+            <div style={{marginBottom:'1.25rem',padding:'1rem',border:'1px solid #e2e8f0',borderRadius:10,background:'#f8fafc'}}>
+              <form onSubmit={createPlan}>
+                <div className="fr" style={{marginBottom:10}}>
+                  <div className="fg"><label>Asset</label>
+                    <select value={planForm.assetId} onChange={e=>setPlanForm({...planForm,assetId:e.target.value})} required>
+                      <option value="">Select an asset</option>
+                      {assets.map(a=><option key={a.id} value={a.id}>{a.assetCode} — {a.name}</option>)}
+                    </select>
+                  </div>
+                  <div className="fg"><label>Plan Title</label><input value={planForm.title} onChange={e=>setPlanForm({...planForm,title:e.target.value})} placeholder="Quarterly pump inspection" required/></div>
+                </div>
+                <div className="fr" style={{marginBottom:12}}>
+                  <div className="fg"><label>Type</label>
+                    <select value={planForm.planType} onChange={e=>setPlanForm({...planForm,planType:e.target.value})}>
+                      {['PREVENTIVE','CORRECTIVE','INSPECTION'].map(t=><option key={t} value={t}>{t}</option>)}
+                    </select>
+                  </div>
+                  <div className="fg"><label>Every (days)</label><input type="number" min="1" max="3650" value={planForm.frequencyDays} onChange={e=>setPlanForm({...planForm,frequencyDays:e.target.value})} required/></div>
+                </div>
+                <div className="fg"><label>Next Due Date</label><input type="date" value={planForm.nextDueDate} onChange={e=>setPlanForm({...planForm,nextDueDate:e.target.value})} required/></div>
+                {assets.length===0&&<div style={{fontSize:'.8rem',color:'#9a3412',marginBottom:10}}>Register an asset first, then create a plan for it.</div>}
+                <div style={{display:'flex',gap:8}}>
+                  <button type="submit" className="btn btn-primary" disabled={planBusy==='new'}>{planBusy==='new'?'Creating...':'Create Plan'}</button>
+                  <button type="button" className="btn btn-white" onClick={()=>setShowPlanForm(false)}>Cancel</button>
+                </div>
+              </form>
+            </div>
+          )}
+          {plans.length===0?(
+            <div style={{textAlign:'center',padding:'1.5rem',color:'#94a3b8'}}>
+              <div style={{fontSize:28,marginBottom:6}}>📅</div>
+              <div style={{fontWeight:600}}>No maintenance plans yet</div>
+              <div style={{fontSize:'.85rem',marginTop:4}}>{canManagePlans?'Click "+ New Plan" to schedule maintenance for an asset':'No preventive maintenance is scheduled'}</div>
+            </div>
+          ):(
+            <div style={{overflowX:'auto'}}>
+            <table><thead><tr><th>Asset</th><th>Plan</th><th>Type</th><th>Every</th><th>Next Due</th><th>Due</th>{canManagePlans&&<th></th>}</tr></thead><tbody>
+              {plans.map(p=>{
+                const dueTag=p.dueState==='OVERDUE'?'red':p.dueState==='DUE_SOON'?'orange':p.dueState==='PAUSED'?'gray':'blue';
+                return(
+                  <tr key={p.id}>
+                    <td style={{fontSize:'.8rem'}}><span style={{fontFamily:'monospace',fontWeight:600}}>{p.assetCode}</span><div style={{color:'#64748b'}}>{p.assetName}</div></td>
+                    <td style={{fontWeight:500,fontSize:'.85rem'}}>{p.title}{p.lastCompletedAt&&<div style={{fontSize:'.72rem',color:'#94a3b8'}}>Last done {String(p.lastCompletedAt).slice(0,10)}</div>}</td>
+                    <td><span className="tag tag-blue" style={{fontSize:'.68rem'}}>{p.planType}</span></td>
+                    <td style={{whiteSpace:'nowrap',fontSize:'.8rem'}}>{p.frequencyDays} days</td>
+                    <td style={{whiteSpace:'nowrap',fontSize:'.82rem'}}>{p.nextDueDate}{p.nextDueDate<today&&p.status==='ACTIVE'&&<div style={{fontSize:'.72rem',color:'#dc2626'}}>Past due</div>}</td>
+                    <td><span className={'tag tag-'+dueTag} style={{fontSize:'.68rem'}}>{p.dueState.replace(/_/g,' ')}</span></td>
+                    {canManagePlans&&(
+                      <td>
+                        <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>
+                          {p.status==='ACTIVE'&&<button className="btn btn-sm" style={{background:'#16a34a',color:'#fff',border:'none',fontSize:'.7rem'}} disabled={planBusy===p.id} onClick={()=>completePlan(p.id)}>Mark done</button>}
+                          <button className="btn btn-white btn-sm" style={{fontSize:'.7rem'}} disabled={planBusy===p.id} onClick={()=>updatePlan(p.id,{status:p.status==='ACTIVE'?'PAUSED':'ACTIVE'},p.status==='ACTIVE'?'Plan paused.':'Plan resumed.')}>{p.status==='ACTIVE'?'Pause':'Resume'}</button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody></table>
+            </div>
+          )}
         </div>
         <div className="card" style={{padding:'1.25rem'}}>
           <div style={{fontWeight:700,fontSize:'.95rem',marginBottom:'1rem'}}>Asset Registry</div>
+          {err&&!showForm&&<div className="err">{err}</div>}
           {assets.length===0?(
             <div style={{textAlign:'center',padding:'2rem',color:'#94a3b8'}}>
               <div style={{fontSize:32,marginBottom:8}}>🏭</div>
@@ -1034,13 +1276,15 @@ function AssetManagerDash({user,navigate}){
               <div style={{fontSize:'.85rem',marginTop:4}}>Click "+ Register Asset" to add your first asset</div>
             </div>
           ):(
-            <table><thead><tr><th>Code</th><th>Name</th><th>Category</th><th>Condition</th><th>Risk</th><th>Status</th></tr></thead><tbody>
+            <div style={{overflowX:'auto'}}>
+            <table><thead><tr><th>Code</th><th>Name</th><th>Photo</th><th>Category</th><th>Condition</th><th>Risk</th><th>Status</th>{canManageAssets&&<th></th>}</tr></thead><tbody>
               {assets.map(a=>{
-                const risk=sampleRisk(a.condition);
+                const risk=typeof a.riskScore==='number'?a.riskScore:sampleRisk(a.condition);
                 return(
                   <tr key={a.id}>
                     <td style={{fontFamily:'monospace',fontWeight:600,fontSize:'.8rem'}}>{a.assetCode}</td>
                     <td style={{fontWeight:500,fontSize:'.85rem'}}>{a.name}</td>
+                    <td>{a.hasPhoto?<AssetThumb assetId={a.id} version={a.updatedAt}/>:<span style={{fontSize:'.72rem',color:'#94a3b8'}}>No photo</span>}</td>
                     <td><span className="tag tag-blue" style={{fontSize:'.68rem'}}>{a.category}</span></td>
                     <td><span className={'tag tag-'+(a.condition==='EXCELLENT'||a.condition==='GOOD'?'green':a.condition==='FAIR'?'yellow':'red')} style={{fontSize:'.68rem'}}>{a.condition||'GOOD'}</span></td>
                     <td>
@@ -1050,10 +1294,19 @@ function AssetManagerDash({user,navigate}){
                       </div>
                     </td>
                     <td><span className={'tag tag-'+(a.status==='OPERATIONAL'?'green':a.status==='RETIRED'?'gray':'yellow')} style={{fontSize:'.68rem'}}>{a.status||'OPERATIONAL'}</span></td>
+                    {canManageAssets&&(
+                      <td>
+                        <label className="btn btn-white btn-sm" style={{fontSize:'.7rem',cursor:'pointer',whiteSpace:'nowrap',pointerEvents:photoBusy===a.id?'none':'auto',opacity:photoBusy===a.id?.6:1}}>
+                          {photoBusy===a.id?'Saving...':a.hasPhoto?'Change photo':'Add photo'}
+                          <input type="file" accept="image/jpeg,image/png,image/webp" style={{display:'none'}} onChange={e=>changePhoto(a,e)}/>
+                        </label>
+                      </td>
+                    )}
                   </tr>
                 );
               })}
             </tbody></table>
+            </div>
           )}
         </div>
       </div>
@@ -1182,6 +1435,84 @@ function RequesterDash({user,navigate}){
 }
 
 /* ─────────────────────────────────────────────────────────────────
+   ACCEPT INVITATION PAGE  (/accept-invite?token=...)
+───────────────────────────────────────────────────────────────── */
+function AcceptInvite({navigate}){
+  const token=new URLSearchParams(window.location.search).get('token')||'';
+  const[inv,setInv]=useState(null);
+  const[err,setErr]=useState('');
+  const[loading,setLoading]=useState(false);
+  const[form,setForm]=useState({fullName:'',password:'',confirmPassword:''});
+
+  useEffect(()=>{
+    if(!token){setErr('This invitation link is missing its token.');return;}
+    fetch(ID+'/api/v1/invitations/'+encodeURIComponent(token))
+      .then(r=>r.json().then(d=>({ok:r.ok,d})))
+      .then(({ok,d})=>{if(!ok||!d.success){setErr(d.message||'Invitation not found.');return;}setInv(d.data);})
+      .catch(()=>setErr('Cannot connect to the backend. Make sure it is running on port 4000.'));
+  },[token]);
+
+  async function submit(e){
+    e.preventDefault();setErr('');
+    if(form.fullName.trim().length<2){setErr('Enter your full name.');return;}
+    if(form.password!==form.confirmPassword){setErr('Passwords do not match');return;}
+    if(form.password.length<10){setErr('Password must be at least 10 characters');return;}
+    setLoading(true);
+    try{
+      const res=await fetch(ID+'/api/v1/invitations/'+encodeURIComponent(token)+'/accept',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fullName:form.fullName,password:form.password})});
+      const data=await res.json();
+      if(!data.success){setErr(data.message||'Could not accept invitation.');return;}
+      auth.set(data.data.tokens,data.data.user);
+      navigate('/dashboard');
+    }catch{setErr('Cannot connect to the backend (port 4000).');}
+    finally{setLoading(false);}
+  }
+
+  return(
+    <div style={{minHeight:'100vh',background:'#f8fafc',display:'flex',flexDirection:'column'}}>
+      <div style={{background:'#0f172a',padding:'1rem 1.5rem',display:'flex',alignItems:'center',gap:10}}>
+        <div style={{width:32,height:32,background:'linear-gradient(135deg,#1e40af,#0d9488)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center',fontWeight:900,color:'#fff',fontSize:14}}>C</div>
+        <span style={{fontWeight:800,color:'#fff',fontSize:'.95rem',whiteSpace:'nowrap'}}>CAFSO Network</span>
+      </div>
+      <div style={{flex:1,display:'flex',alignItems:'center',justifyContent:'center',padding:'2rem 1rem'}}>
+        <div className="card" style={{width:'100%',maxWidth:460,padding:'2rem'}}>
+          <h1 style={{fontSize:'1.3rem',fontWeight:800,color:'#0f172a',marginBottom:'1rem'}}>Accept your invitation</h1>
+          {!inv&&!err&&<p style={{color:'#64748b',fontSize:'.9rem'}}>Loading invitation...</p>}
+          {err&&!inv&&<div className="err">{err}</div>}
+          {inv&&(
+            <form onSubmit={submit}>
+              <div style={{background:'#f0f9ff',border:'1px solid #bae6fd',borderRadius:10,padding:'.9rem',marginBottom:'1.25rem',fontSize:'.85rem',color:'#0369a1'}}>
+                You were invited to join <strong>{inv.orgName}</strong> as <strong>{inv.role.replace(/_/g,' ')}</strong>.
+              </div>
+              <div className="fg">
+                <label>Email Address</label>
+                <input value={inv.email} readOnly style={{background:'#f8fafc',color:'#64748b'}}/>
+              </div>
+              <div className="fg">
+                <label>Full Name</label>
+                <input value={form.fullName} onChange={e=>setForm({...form,fullName:e.target.value})} placeholder="Your full name" required/>
+              </div>
+              <div className="fg">
+                <label>Password <span style={{color:'#94a3b8',fontWeight:400,fontSize:'.72rem'}}>(min 10 chars: uppercase, lowercase, number, special)</span></label>
+                <input type="password" value={form.password} onChange={e=>setForm({...form,password:e.target.value})} placeholder="Min 10 chars, Aa1@..." required/>
+              </div>
+              <div className="fg">
+                <label>Confirm Password</label>
+                <input type="password" value={form.confirmPassword} onChange={e=>setForm({...form,confirmPassword:e.target.value})} placeholder="Repeat password" required/>
+              </div>
+              {err&&<div className="err">{err}</div>}
+              <button type="submit" className="btn btn-primary" style={{width:'100%',padding:'.8rem',fontSize:'1rem',opacity:loading?.7:1}} disabled={loading}>
+                {loading?'Joining...':'Join Organization'}
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ─────────────────────────────────────────────────────────────────
    DASHBOARD ROUTER — routes by role
 ───────────────────────────────────────────────────────────────── */
 function Dashboard({navigate}){
@@ -1195,7 +1526,7 @@ function Dashboard({navigate}){
   if(role==='ASSET_MANAGER')       return <AssetManagerDash user={user} navigate={navigate}/>;
   if(role==='INVENTORY_MANAGER')   return <InventoryDash user={user} navigate={navigate}/>;
   if(role==='REQUESTER')           return <RequesterDash user={user} navigate={navigate}/>;
-  if(role==='MAINTENANCE_MANAGER') return <SupervisorDash user={user} navigate={navigate}/>;
+  if(role==='MAINTENANCE_MANAGER') return <AssetManagerDash user={user} navigate={navigate}/>;
   return <AdminDash user={user} navigate={navigate}/>;
 }
 
@@ -1207,6 +1538,7 @@ function App(){
   if(path==='/login')     return <Login navigate={navigate}/>;
   if(path==='/register')  return <Register navigate={navigate}/>;
   if(path==='/dashboard') return <Dashboard navigate={navigate}/>;
+  if(path==='/accept-invite') return <AcceptInvite navigate={navigate}/>;
   return <Landing navigate={navigate}/>;
 }
 

@@ -36,11 +36,13 @@ Open: http://localhost:3000
 
 ## Backend API
 
-Connects to Identity Service at http://localhost:4001
-See the backend repository for full API documentation.
+Connects to the single backend in `../cafso-backend`:
+- Identity, Assets & Maintenance: http://localhost:4000 (port 4000, same host as the web page)
+
+Start the backend before you use the login, invite and asset screens.
 
 ## Environment
 
-The API base URL is hardcoded to `http://localhost:4001`.
-Update `const ID = 'http://localhost:4001'` in `public/index.html`
+The API base URL uses the host name that served the page and port 4000.
+Update `const API='http://'+API_HOST+':4000'` in `public/index.html`
 to point to your deployed backend.

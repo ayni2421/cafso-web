@@ -36,8 +36,11 @@ Open: http://localhost:3000
 
 ## Backend API
 
-Connects to the single backend in `../cafso-backend`:
-- Identity, Assets & Maintenance: http://localhost:4000 (port 4000, same host as the web page)
+Connects to the single backend in `../cafso-backend` on port 4000.
+The API host is the host name that served the web page, for example `http://localhost:4000` or `http://127.0.0.1:4000`.
+
+- API: http://localhost:4000
+- API docs: http://localhost:4000/api/docs
 
 Start the backend before you use the login, invite and asset screens.
 
@@ -46,3 +49,4 @@ Start the backend before you use the login, invite and asset screens.
 The API base URL uses the host name that served the page and port 4000.
 Update `const API='http://'+API_HOST+':4000'` in `public/index.html`
 to point to your deployed backend.
+The web server only serves files inside `public/` and returns `index.html` for app routes.

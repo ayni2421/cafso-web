@@ -4,6 +4,7 @@
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
 <title>CAFSO Network — Commercial Asset & Field-Service Orchestration</title>
+<link rel="icon" href="data:,"/>
 <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
 <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
 <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
@@ -63,8 +64,6 @@ tr:hover td{background:#f8fafc}
 const {useState,useEffect,useCallback}=React;
 const API_HOST=window.location.hostname||'localhost';
 const API='http://'+API_HOST+':4000';
-const ID=API;
-const ASSET=API;
 
 /* ── Auth ─────────────────────────────────────────────────────── */
 const auth={
@@ -315,11 +314,6 @@ function Landing({navigate}){
           <div className="grid4" style={{gap:'.75rem',marginBottom:'2rem'}}>
             {[
               {n:'API',name:'Identity, Assets & Maintenance',port:4000,desc:'Auth, JWT, RBAC, multi-tenancy, audit, assets, photos, maintenance plans'},
-              {n:'S3',name:'Work Order & Dispatch',port:4003,desc:'WOs, technicians, AI dispatch'},
-              {n:'S4',name:'Field Execution',port:4004,desc:'Mobile jobs, checklists, evidence'},
-              {n:'S5',name:'Inventory & Procurement',port:4005,desc:'Parts, stock, reservations, suppliers'},
-              {n:'S6',name:'Contract & SLA',port:4006,desc:'SLA timers, escalation, notifications'},
-              {n:'S7',name:'AI & Analytics',port:4007,desc:'Risk scoring, metrics, dispatch eval'},
             ].map(s=>(
               <a key={s.n} href={'http://'+API_HOST+':'+s.port+'/api/docs'} target="_blank"
                 style={{background:'rgba(255,255,255,.05)',border:'1px solid rgba(255,255,255,.1)',borderRadius:10,padding:'1rem',textDecoration:'none',color:'#fff',display:'block',transition:'background .2s'}}
@@ -335,12 +329,10 @@ function Landing({navigate}){
             ))}
             <div style={{background:'rgba(13,148,136,.15)',border:'1px solid rgba(13,148,136,.3)',borderRadius:10,padding:'1rem'}}>
               <div style={{fontSize:'.8rem',fontWeight:600,color:'#5eead4',marginBottom:6}}>Infrastructure</div>
-              <div style={{fontSize:'.72rem',color:'#94a3b8',lineHeight:1.6}}>PostgreSQL (7 DBs)<br/>RabbitMQ Events<br/>Redis Cache<br/>Docker Compose</div>
+              <div style={{fontSize:'.72rem',color:'#94a3b8',lineHeight:1.6}}>Node.js + Express<br/>SQLite database<br/>Local file uploads</div>
             </div>
           </div>
-          <div style={{textAlign:'center'}}>
-            <a href="http://localhost:15672" target="_blank" className="btn btn-ghost btn-sm">RabbitMQ Dashboard :15672</a>
-          </div>
+
         </div>
       </div>
 
@@ -385,7 +377,7 @@ function Register({navigate}){
     if(form.password.length<10){setError('Password must be at least 10 characters');return;}
     setLoading(true);
     try{
-      const res=await fetch(ID+'/api/v1/auth/register',{method:'POST',headers:{'Content-Type':'application/json'},
+      const res=await fetch(API+'/api/v1/auth/register',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({orgName:form.orgName,orgSlug:form.orgSlug,fullName:form.fullName,email:form.email,password:form.password,timezone:form.timezone,country:form.country,industry:form.industry,employeeCount:form.employeeCount,businessRegNumber:form.businessRegNumber,phone:form.phone,website:form.website,address:form.address})});
       const data=await res.json();
       if(!data.success){setError(data.message||'Registration failed');return;}
@@ -548,7 +540,7 @@ function Login({navigate}){
   async function handleLogin(e){
     e.preventDefault();setLoading(true);setError('');
     try{
-      const res=await fetch(ID+'/api/v1/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});
+      const res=await fetch(API+'/api/v1/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});
       const data=await res.json();
       if(!data.success){setError(data.message||'Login failed. Check your email and password.');return;}
       auth.set(data.data.tokens,data.data.user);
@@ -628,7 +620,7 @@ function JCard({job,children}){
 
 /* ── Admin Dashboard ── */
 function AdminDash({user,navigate}){
-  const[st,setSt]=useState({4000:'...',4003:'...',4004:'...',4005:'...',4006:'...',4007:'...'});
+  const[st,setSt]=useState({4000:'...'});
   const[members,setMembers]=useState([]);
   const[inviteForm,setInviteForm]=useState({email:'',role:'TECHNICIAN'});
   const[inviteMsg,setInviteMsg]=useState('');
@@ -639,16 +631,16 @@ function AdminDash({user,navigate}){
 
   const loadMembers=useCallback(()=>{
     if(!m?.orgId) return;
-    fetch(ID+'/api/v1/organizations/'+m.orgId+'/members',{headers:{'Authorization':'Bearer '+auth.getToken(),'X-Org-Id':m.orgId}})
+    fetch(API+'/api/v1/organizations/'+m.orgId+'/members',{headers:{'Authorization':'Bearer '+auth.getToken(),'X-Org-Id':m.orgId}})
       .then(r=>r.json()).then(d=>{if(d.success)setMembers(d.data);}).catch(()=>{});
   },[m?.orgId]);
 
   useEffect(()=>{loadMembers();},[loadMembers]);
 
-  const svcNames={4000:'Identity, Assets & Maintenance',4003:'Work Order & Dispatch',4004:'Field Execution',4005:'Inventory & Procurement',4006:'Contract & SLA',4007:'AI & Analytics'};
+  const svcNames={4000:'Identity, Assets & Maintenance'};
 
   const check=useCallback(()=>{
-    [4000,4003,4004,4005,4006,4007].forEach(p=>{
+    [4000].forEach(p=>{
       const ctrl=new AbortController();setTimeout(()=>ctrl.abort(),2500);
       fetch('http://'+API_HOST+':'+p+'/api/health/live',{signal:ctrl.signal})
         .then(r=>setSt(s=>({...s,[p]:r.ok?'Running':'Error'}))).catch(()=>setSt(s=>({...s,[p]:'Offline'})));
@@ -661,7 +653,7 @@ function AdminDash({user,navigate}){
     e.preventDefault();setInviteErr('');setInviteMsg('');
     if(!m?.orgId){setInviteErr('No organization found');return;}
     try{
-      const res=await fetch(ID+'/api/v1/organizations/'+m.orgId+'/invitations',{
+      const res=await fetch(API+'/api/v1/organizations/'+m.orgId+'/invitations',{
         method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+auth.getToken(),'X-Org-Id':m.orgId},
         body:JSON.stringify({email:inviteForm.email,role:inviteForm.role})
       });
@@ -743,12 +735,12 @@ function AdminDash({user,navigate}){
         <div className="grid2" style={{marginBottom:'1.25rem'}}>
           <div className="card" style={{padding:'1.25rem'}}>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'1rem'}}>
-              <div style={{fontWeight:700,fontSize:'.95rem'}}>Microservice Status</div>
+              <div style={{fontWeight:700,fontSize:'.95rem'}}>Service Status</div>
               <button className="btn btn-white btn-sm" onClick={check}>Refresh</button>
             </div>
             <div style={{overflowX:'auto'}}>
             <table><thead><tr><th>Service</th><th>Port</th><th>Status</th><th>API</th></tr></thead><tbody>
-              {[4000,4003,4004,4005,4006,4007].map(p=>(
+              {[4000].map(p=>(
                 <tr key={p}>
                   <td style={{fontSize:'.82rem'}}>{svcNames[p]}</td>
                   <td style={{fontFamily:'monospace',color:'#94a3b8',fontSize:'.78rem'}}>:{p}</td>
@@ -1010,7 +1002,7 @@ function AssetThumb({assetId,version}){
   const[url,setUrl]=useState('');
   useEffect(()=>{
     let active=true;let obj='';
-    fetch(ASSET+'/api/v1/assets/'+assetId+'/photo?v='+encodeURIComponent(version||''),{headers:{'Authorization':'Bearer '+auth.getToken(),'X-Org-Id':auth.getOrgId()}})
+    fetch(API+'/api/v1/assets/'+assetId+'/photo?v='+encodeURIComponent(version||''),{headers:{'Authorization':'Bearer '+auth.getToken(),'X-Org-Id':auth.getOrgId()}})
       .then(r=>r.ok?r.blob():null).then(b=>{if(active&&b){obj=URL.createObjectURL(b);setUrl(obj);}}).catch(()=>{});
     return()=>{active=false;if(obj)URL.revokeObjectURL(obj);};
   },[assetId,version]);
@@ -1043,9 +1035,9 @@ function AssetManagerDash({user,navigate}){
   const sortPlans=list=>[...list].sort((a,b)=>a.nextDueDate.localeCompare(b.nextDueDate));
 
   useEffect(()=>{
-    fetch(ASSET+'/api/v1/assets',{headers:apiHeaders()})
+    fetch(API+'/api/v1/assets',{headers:apiHeaders()})
       .then(r=>r.json()).then(d=>{if(d.data)setAssets(d.data);}).catch(()=>{});
-    fetch(ASSET+'/api/v1/maintenance-plans',{headers:apiHeaders()})
+    fetch(API+'/api/v1/maintenance-plans',{headers:apiHeaders()})
       .then(r=>r.json()).then(d=>{if(d.data)setPlans(sortPlans(d.data));}).catch(()=>{});
   },[]);
 
@@ -1068,7 +1060,7 @@ function AssetManagerDash({user,navigate}){
     if(!form.photo){setErr('Asset photo is required.');return;}
     setLoading(true);
     try{
-      const res=await fetch(ASSET+'/api/v1/assets',{method:'POST',headers:apiHeaders(),body:JSON.stringify(form)});
+      const res=await fetch(API+'/api/v1/assets',{method:'POST',headers:apiHeaders(),body:JSON.stringify(form)});
       const data=await res.json();
       if(!res.ok||!data.success){setErr(data.message||'Failed to create asset');return;}
       const asset=data.data||data;
@@ -1077,7 +1069,7 @@ function AssetManagerDash({user,navigate}){
       setForm({name:'',category:'MECHANICAL',manufacturer:'',model:'',serialNumber:'',assetCode:'',photo:''});
       setPhotoName('');
       setShowForm(false);
-    }catch{setErr('Cannot connect to Asset Service.');}
+    }catch{setErr('Cannot connect to the backend (port 4000).');}
     finally{setLoading(false);}
   }
 
@@ -1091,12 +1083,12 @@ function AssetManagerDash({user,navigate}){
     reader.onload=async()=>{
       setPhotoBusy(asset.id);
       try{
-        const res=await fetch(ASSET+'/api/v1/assets/'+asset.id,{method:'PATCH',headers:apiHeaders(),body:JSON.stringify({photo:String(reader.result)})});
+        const res=await fetch(API+'/api/v1/assets/'+asset.id,{method:'PATCH',headers:apiHeaders(),body:JSON.stringify({photo:String(reader.result)})});
         const data=await res.json();
         if(!res.ok||!data.success){setErr(data.message||'Could not save the asset photo.');return;}
         setAssets(list=>list.map(x=>x.id===asset.id?data.data:x));
         setMsg(asset.hasPhoto?'Asset photo replaced.':'Asset photo added.');
-      }catch{setErr('Cannot connect to Asset Service.');}
+      }catch{setErr('Cannot connect to the backend (port 4000).');}
       finally{setPhotoBusy('');e.target.value='';}
     };
     reader.onerror=()=>setErr('Could not read the photo file.');
@@ -1106,38 +1098,38 @@ function AssetManagerDash({user,navigate}){
   async function createPlan(e){
     e.preventDefault();setPlanErr('');setPlanMsg('');setPlanBusy('new');
     try{
-      const res=await fetch(ASSET+'/api/v1/maintenance-plans',{method:'POST',headers:apiHeaders(),body:JSON.stringify(planForm)});
+      const res=await fetch(API+'/api/v1/maintenance-plans',{method:'POST',headers:apiHeaders(),body:JSON.stringify(planForm)});
       const data=await res.json();
       if(!res.ok||!data.success){setPlanErr(data.message||'Failed to create maintenance plan');return;}
       setPlans(p=>sortPlans([data.data,...p]));
       setPlanMsg('Maintenance plan created.');
       setPlanForm({assetId:'',title:'',planType:'PREVENTIVE',frequencyDays:90,nextDueDate:''});
       setShowPlanForm(false);
-    }catch{setPlanErr('Cannot connect to Asset Service.');}
+    }catch{setPlanErr('Cannot connect to the backend (port 4000).');}
     finally{setPlanBusy('');}
   }
 
   async function updatePlan(id,body,okMsg){
     setPlanErr('');setPlanMsg('');setPlanBusy(id);
     try{
-      const res=await fetch(ASSET+'/api/v1/maintenance-plans/'+id,{method:'PATCH',headers:apiHeaders(),body:JSON.stringify(body)});
+      const res=await fetch(API+'/api/v1/maintenance-plans/'+id,{method:'PATCH',headers:apiHeaders(),body:JSON.stringify(body)});
       const data=await res.json();
       if(!res.ok||!data.success){setPlanErr(data.message||'Could not update plan');return;}
       setPlans(p=>sortPlans(p.map(x=>x.id===id?data.data:x)));
       setPlanMsg(okMsg);
-    }catch{setPlanErr('Cannot connect to Asset Service.');}
+    }catch{setPlanErr('Cannot connect to the backend (port 4000).');}
     finally{setPlanBusy('');}
   }
 
   async function completePlan(id){
     setPlanErr('');setPlanMsg('');setPlanBusy(id);
     try{
-      const res=await fetch(ASSET+'/api/v1/maintenance-plans/'+id+'/complete',{method:'POST',headers:apiHeaders()});
+      const res=await fetch(API+'/api/v1/maintenance-plans/'+id+'/complete',{method:'POST',headers:apiHeaders()});
       const data=await res.json();
       if(!res.ok||!data.success){setPlanErr(data.message||'Could not record maintenance');return;}
       setPlans(p=>sortPlans(p.map(x=>x.id===id?data.data:x)));
       setPlanMsg('Maintenance recorded. Next due date is '+data.data.nextDueDate+'.');
-    }catch{setPlanErr('Cannot connect to Asset Service.');}
+    }catch{setPlanErr('Cannot connect to the backend (port 4000).');}
     finally{setPlanBusy('');}
   }
 
@@ -1446,7 +1438,7 @@ function AcceptInvite({navigate}){
 
   useEffect(()=>{
     if(!token){setErr('This invitation link is missing its token.');return;}
-    fetch(ID+'/api/v1/invitations/'+encodeURIComponent(token))
+    fetch(API+'/api/v1/invitations/'+encodeURIComponent(token))
       .then(r=>r.json().then(d=>({ok:r.ok,d})))
       .then(({ok,d})=>{if(!ok||!d.success){setErr(d.message||'Invitation not found.');return;}setInv(d.data);})
       .catch(()=>setErr('Cannot connect to the backend. Make sure it is running on port 4000.'));
@@ -1459,7 +1451,7 @@ function AcceptInvite({navigate}){
     if(form.password.length<10){setErr('Password must be at least 10 characters');return;}
     setLoading(true);
     try{
-      const res=await fetch(ID+'/api/v1/invitations/'+encodeURIComponent(token)+'/accept',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fullName:form.fullName,password:form.password})});
+      const res=await fetch(API+'/api/v1/invitations/'+encodeURIComponent(token)+'/accept',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fullName:form.fullName,password:form.password})});
       const data=await res.json();
       if(!data.success){setErr(data.message||'Could not accept invitation.');return;}
       auth.set(data.data.tokens,data.data.user);

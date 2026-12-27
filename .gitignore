@@ -1,4 +1,5 @@
-# Nothing to ignore - pure HTML/JS, no build step
+# Dependencies and local files
+node_modules/
 *.log
 .DS_Store
 Thumbs.db

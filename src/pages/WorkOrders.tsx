@@ -1,0 +1,405 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { api, downloadCsv, fetchBlobUrl, readFileAsDataUrl } from '../lib/api';
+import { useAuth } from '../lib/auth';
+import { Alert, Badge, EmptyState, Loading, Modal, StatCard, Toast } from '../components/ui';
+import { Icon } from '../components/Icon';
+import { formatDate, formatDateTime, titleCase } from '../lib/format';
+
+const STATUSES = ['REPORTED', 'ASSIGNED', 'ACCEPTED', 'IN_PROGRESS', 'SUBMITTED', 'RETURNED', 'COMPLETED'];
+const PRIORITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
+
+function EvidenceImage({ woId }: { woId: string }) {
+  const [url, setUrl] = useState('');
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    let active = true;
+    let objectUrl = '';
+    fetchBlobUrl('/api/v1/work-orders/' + woId + '/evidence')
+      .then((u) => { objectUrl = u; if (active) setUrl(u); else URL.revokeObjectURL(u); })
+      .catch((e) => { if (active) setErr(e.message || 'Evidence is not available.'); });
+    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [woId]);
+  if (err) return <div className="muted small">{err}</div>;
+  if (!url) return <div className="muted small">Loading evidence photo...</div>;
+  return <img className="evidence-img" src={url} alt="Work evidence" />;
+}
+
+export default function WorkOrders() {
+  const { user, role, activeOrgId } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const [orders, setOrders] = useState<any[]>([]);
+  const [assets, setAssets] = useState<any[]>([]);
+  const [members, setMembers] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [toast, setToast] = useState('');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [priorityFilter, setPriorityFilter] = useState('');
+  const [newOpen, setNewOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const heading = role === 'TECHNICIAN' ? 'My Jobs' : role === 'REQUESTER' ? 'My Service Requests' : 'Work Orders';
+  const sub = role === 'TECHNICIAN' ? 'Assigned field jobs. Accept, execute and submit work with evidence.'
+    : role === 'REQUESTER' ? 'Report equipment faults and track repair progress.'
+    : 'Create, prioritize, assign and verify maintenance work.';
+
+  async function load() {
+    setLoading(true); setError('');
+    try {
+      const reqs: Promise<any>[] = [api('/api/v1/work-orders'), api('/api/v1/assets')];
+      if (['ORG_ADMIN', 'DISPATCHER', 'SUPERVISOR'].includes(role)) reqs.push(api('/api/v1/organizations/' + activeOrgId + '/members'));
+      const results = await Promise.all(reqs);
+      setOrders(results[0].data);
+      setAssets(results[1].data);
+      if (results[2]) setMembers(results[2].data);
+    } catch (err: any) { setError(err.message); }
+    setLoading(false);
+  }
+  useEffect(() => { load(); }, [role, activeOrgId]);
+
+  useEffect(() => {
+    if (params.get('new') === '1') { setNewOpen(true); params.delete('new'); setParams(params, { replace: true }); }
+    const open = params.get('open');
+    if (open) { setSelectedId(open); params.delete('open'); setParams(params, { replace: true }); }
+  }, [params, setParams]);
+
+  const technicians = useMemo(() => members.filter((m) => m.role === 'TECHNICIAN'), [members]);
+  const filtered = useMemo(() => orders.filter((o) => {
+    const q = search.trim().toLowerCase();
+    const matchQ = !q || [o.code, o.title, o.description, o.assetName, o.assetCode, o.assignedTechnician, o.reportedBy].some((v) => String(v || '').toLowerCase().includes(q));
+    return matchQ && (!statusFilter || o.status === statusFilter) && (!priorityFilter || o.priority === priorityFilter);
+  }), [orders, search, statusFilter, priorityFilter]);
+
+  const openCount = orders.filter((o) => o.status !== 'COMPLETED').length;
+  const pendingReview = orders.filter((o) => o.status === 'SUBMITTED').length;
+  const overdue = orders.filter((o) => o.overdue).length;
+
+  function updateOrder(updated: any, message: string) {
+    setOrders((list) => list.map((o) => o.id === updated.id ? updated : o));
+    setToast(message);
+  }
+
+  function exportCsv() {
+    downloadCsv('cafso-work-orders.csv', [
+      ['Code', 'Title', 'Asset', 'Priority', 'Status', 'Reported by', 'Technician', 'Due', 'Created', 'Completed'],
+      ...filtered.map((o) => [o.code, o.title, o.assetName || o.assetCode || '', o.priority, o.status, o.reportedBy || '', o.assignedTechnician || '', o.dueAt || '', o.createdAt, o.completedAt || '']),
+    ]);
+  }
+
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div><h1>{heading}</h1><p>{sub}</p></div>
+        <div className="page-head-actions">
+          <button className="btn btn-outline btn-sm" onClick={load}><Icon name="refresh" size={15} /> Refresh</button>
+          <button className="btn btn-outline btn-sm hide-sm" onClick={exportCsv}><Icon name="download" size={15} /> Export CSV</button>
+          <button className="btn btn-teal btn-sm" onClick={() => setNewOpen(true)}><Icon name="plus" size={15} /> Report Fault</button>
+        </div>
+      </div>
+      {error && <Alert kind="error">{error}</Alert>}
+      <Toast message={toast} onClose={() => setToast('')} />
+
+      <div className="stats-grid">
+        <StatCard label="Total Work Orders" value={orders.length} sub="Visible to your role" icon="workorders" tone="blue" />
+        <StatCard label="Open" value={openCount} sub="Not yet completed" icon="clock" tone="amber" />
+        <StatCard label="Pending Verification" value={pendingReview} sub="Waiting for supervisor" icon="check" tone="violet" />
+        <StatCard label="Overdue" value={overdue} sub="Past SLA deadline" icon="alert" tone="red" />
+      </div>
+
+      <div className="toolbar">
+        <div className="toolbar-search"><Icon name="search" size={16} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search code, asset, issue..." /></div>
+        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filter by status">
+          <option value="">All statuses</option>
+          {STATUSES.map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}
+        </select>
+        <select value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)} aria-label="Filter by priority">
+          <option value="">All priorities</option>
+          {PRIORITIES.map((p) => <option key={p} value={p}>{titleCase(p)}</option>)}
+        </select>
+        <span className="toolbar-count">{filtered.length} result{filtered.length === 1 ? '' : 's'}</span>
+      </div>
+
+      <div className="panel">
+        {loading ? <Loading /> : filtered.length === 0 ? (
+          <EmptyState title="No work orders found" text={orders.length === 0 ? 'No work orders yet. Report a fault to create one.' : 'Try another search or filter.'} action={<button className="btn btn-teal btn-sm" onClick={() => setNewOpen(true)}>Report Fault</button>} />
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>#</th><th>Issue</th><th className="hide-sm">Asset</th><th className="hide-sm">Priority</th><th>Status</th><th className="hide-sm">Technician</th><th className="hide-sm">Due</th><th></th></tr></thead>
+              <tbody>
+                {filtered.map((o) => (
+                  <tr key={o.id} className="row-click" onClick={() => setSelectedId(o.id)}>
+                    <td className="mono nowrap">{o.code}</td>
+                    <td><strong>{o.title}</strong><div className="muted small">{o.source === 'PLAN' ? 'From maintenance plan' : 'Reported by ' + (o.reportedBy || '—')}</div></td>
+                    <td className="hide-sm">{o.assetName || '—'}{o.assetCode && <div className="muted small mono">{o.assetCode}</div>}</td>
+                    <td className="hide-sm"><Badge value={o.priority} /></td>
+                    <td><Badge value={o.status} /></td>
+                    <td className="hide-sm">{o.assignedTechnician || '—'}</td>
+                    <td className="hide-sm">{o.dueAt ? <span className={o.overdue ? 'text-danger' : ''}>{formatDate(o.dueAt)}</span> : '—'}</td>
+                    <td><button className="btn btn-outline btn-xs" onClick={(e) => { e.stopPropagation(); setSelectedId(o.id); }}>Open</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {newOpen && <ReportFaultModal assets={assets} onClose={() => setNewOpen(false)} onCreated={(wo) => { setOrders((list) => [wo, ...list]); setNewOpen(false); setToast('Fault reported as work order ' + wo.code + '.'); }} />}
+      {selectedId && (
+        <WorkOrderDetailModal
+          id={selectedId}
+          role={role}
+          userId={user?.id || ''}
+          technicians={technicians}
+          onClose={() => setSelectedId(null)}
+          onUpdated={updateOrder}
+        />
+      )}
+    </div>
+  );
+}
+
+function ReportFaultModal({ assets, onClose, onCreated }: { assets: any[]; onClose: () => void; onCreated: (wo: any) => void }) {
+  const [form, setForm] = useState({ assetId: '', title: '', description: '', priority: 'MEDIUM' });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault(); setError('');
+    if (form.description.trim().length < 4) { setError('Describe the fault in a few words.'); return; }
+    setBusy(true);
+    try {
+      const res = await api('/api/v1/work-orders', { method: 'POST', body: { ...form, assetId: form.assetId || undefined } });
+      onCreated(res.data);
+    } catch (err: any) { setError(err.message); }
+    setBusy(false);
+  }
+
+  return (
+    <Modal title="Report a Fault" subtitle="Send a maintenance request to dispatch." onClose={onClose}
+      footer={<><button className="btn btn-outline" onClick={onClose}>Cancel</button><button className="btn btn-teal" form="fault-form" type="submit" disabled={busy}>{busy ? 'Submitting...' : 'Submit Request'}</button></>}>
+      {error && <Alert kind="error">{error}</Alert>}
+      <form id="fault-form" className="form-stack" onSubmit={submit}>
+        <label className="field"><span>Asset / equipment</span>
+          <select value={form.assetId} onChange={(e) => set('assetId', e.target.value)}>
+            <option value="">Not specified</option>
+            {assets.map((a) => <option key={a.id} value={a.id}>{a.assetCode} — {a.name}</option>)}
+          </select>
+        </label>
+        <label className="field"><span>Issue title</span><input value={form.title} onChange={(e) => set('title', e.target.value)} placeholder="Generator not starting" required minLength={2} maxLength={120} /></label>
+        <label className="field"><span>Description of problem</span><textarea rows={4} value={form.description} onChange={(e) => set('description', e.target.value)} placeholder="Describe the fault, symptoms and when it started..." required /></label>
+        <label className="field"><span>Priority</span>
+          <select value={form.priority} onChange={(e) => set('priority', e.target.value)}>
+            <option value="LOW">LOW — Minor issue, no operational impact</option>
+            <option value="MEDIUM">MEDIUM — Reduced performance</option>
+            <option value="HIGH">HIGH — Significant operational impact</option>
+            <option value="CRITICAL">CRITICAL — Complete failure or safety risk</option>
+          </select>
+        </label>
+      </form>
+    </Modal>
+  );
+}
+
+export function WorkOrderDetailModal({ id, role, userId, technicians, onClose, onUpdated }: {
+  id: string;
+  role: string;
+  userId: string;
+  technicians: any[];
+  onClose: () => void;
+  onUpdated: (wo: any, message: string) => void;
+}) {
+  const [wo, setWo] = useState<any | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState('');
+  const [techId, setTechId] = useState('');
+  const [note, setNote] = useState('');
+  const [submitForm, setSubmitForm] = useState({ diagnosis: '', workPerformed: '', partsUsed: '', evidence: '' });
+  const [evidencePreview, setEvidencePreview] = useState('');
+
+  async function load() {
+    setLoading(true); setError('');
+    try {
+      const res = await api('/api/v1/work-orders/' + id);
+      setWo(res.data);
+    } catch (err: any) { setError(err.message); }
+    setLoading(false);
+  }
+  useEffect(() => { load(); }, [id]);
+
+  async function action(path: string, body: any, successMessage?: string) {
+    setBusy(path); setError('');
+    try {
+      const res = await api('/api/v1/work-orders/' + id + '/' + path, { method: 'POST', body });
+      setWo(res.data);
+      setNote('');
+      if (path === 'submit') { setSubmitForm({ diagnosis: '', workPerformed: '', partsUsed: '', evidence: '' }); setEvidencePreview(''); }
+      onUpdated(res.data, successMessage || res.message || 'Work order updated.');
+    } catch (err: any) { setError(err.message); }
+    setBusy('');
+  }
+
+  async function evidenceFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError('');
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) { setError('Evidence must be a JPEG, PNG or WebP image.'); return; }
+    if (file.size > 2 * 1024 * 1024) { setError('Evidence photo must be 2 MB or smaller.'); return; }
+    const dataUrl = await readFileAsDataUrl(file);
+    setSubmitForm((f) => ({ ...f, evidence: dataUrl }));
+    setEvidencePreview(dataUrl);
+  }
+
+  const isAdminOrDispatch = role === 'ORG_ADMIN' || role === 'DISPATCHER';
+  const isReviewer = role === 'ORG_ADMIN' || role === 'SUPERVISOR';
+  const isAssignedTech = role === 'TECHNICIAN' && wo?.assignedTechnicianId === userId;
+  const canHoldSla = ['ORG_ADMIN', 'SUPERVISOR', 'MAINTENANCE_MANAGER', 'CONTRACT_MANAGER'].includes(role) && Boolean(wo?.contractId) && wo?.status !== 'COMPLETED';
+
+  return (
+    <Modal title={wo ? wo.code + ' · ' + wo.title : 'Work Order'} subtitle={wo ? (wo.assetName || 'No asset') + ' · ' + (wo.location || 'No location') : 'Loading...'} onClose={onClose} wide>
+      {error && <Alert kind="error">{error}</Alert>}
+      {loading ? <Loading /> : !wo ? null : (
+        <div className="wo-detail">
+          <div className="profile-strip">
+            <div style={{ flex: 1 }}>
+              <div className="profile-strip-tags"><Badge value={wo.priority} /><Badge value={wo.status} />{wo.overdue && <span className="badge badge-red">Overdue</span>}{wo.slaBreached && <span className="badge badge-red">SLA Breached</span>}{wo.slaOnHold && <span className="badge badge-amber">SLA On Hold</span>}{wo.contractCode && <span className="badge badge-blue">{wo.contractCode}</span>}{wo.source === 'PLAN' && <span className="badge badge-violet">From Plan</span>}</div>
+              <p style={{ marginTop: 8 }}>{wo.description || 'No description.'}</p>
+            </div>
+          </div>
+
+          <div className="info-grid">
+            <div><span>Asset</span><strong>{wo.assetName || '—'} {wo.assetCode ? '(' + wo.assetCode + ')' : ''}</strong></div>
+            <div><span>Reported by</span><strong>{wo.reportedBy || 'System'}</strong></div>
+            <div><span>Technician</span><strong>{wo.assignedTechnician || 'Not assigned'}</strong></div>
+            <div><span>Due</span><strong className={wo.overdue ? 'text-danger' : ''}>{formatDateTime(wo.dueAt)}</strong></div>
+            <div><span>Contract</span><strong>{wo.contractCode ? wo.contractCode + (wo.contractTitle ? ' · ' + wo.contractTitle : '') : 'None'}</strong></div>
+            <div><span>SLA deadline</span><strong className={wo.slaBreached || wo.overdue ? 'text-danger' : ''}>{wo.slaDueAt ? formatDateTime(wo.slaDueAt) : '—'}</strong></div>
+            <div><span>Created</span><strong>{formatDateTime(wo.createdAt)}</strong></div>
+            <div><span>Completed</span><strong>{wo.completedAt ? formatDateTime(wo.completedAt) : '—'}</strong></div>
+          </div>
+
+          {(wo.diagnosis || wo.workPerformed || wo.partsUsed || wo.reviewNote) && (
+            <div className="sub-card">
+              <h4>Work report</h4>
+              {wo.diagnosis && <p><strong>Diagnosis:</strong> {wo.diagnosis}</p>}
+              {wo.workPerformed && <p><strong>Work performed:</strong> {wo.workPerformed}</p>}
+              {wo.partsUsed && <p><strong>Parts used:</strong> {wo.partsUsed}</p>}
+              {wo.reviewNote && <p><strong>Supervisor note:</strong> {wo.reviewNote}</p>}
+              {wo.hasEvidence && <div style={{ marginTop: 10 }}><div className="muted small" style={{ marginBottom: 4 }}>Evidence photo</div><EvidenceImage woId={wo.id} /></div>}
+            </div>
+          )}
+
+          {wo.events && wo.events.length > 0 && (
+            <div className="sub-card">
+              <h4>Activity timeline</h4>
+              <div className="timeline">
+                {wo.events.map((e: any) => (
+                  <div className="timeline-item" key={e.id}>
+                    <span className="timeline-dot" />
+                    <div><strong>{titleCase(e.action)}</strong>{e.note ? ' — ' + e.note : ''}<div className="muted small">{e.actorName} · {formatDateTime(e.createdAt)}</div></div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {isAdminOrDispatch && wo.status === 'REPORTED' && (
+            <div className="sub-card action-card">
+              <h4>Dispatch technician</h4>
+              {technicians.length === 0 ? <p className="muted small">No active technician in the organization. Invite or change a member role to Technician.</p> : (
+                <div className="inline-form">
+                  <label className="field"><span>Technician</span>
+                    <select value={techId} onChange={(e) => setTechId(e.target.value)}>
+                      <option value="">Select technician...</option>
+                      {technicians.map((t) => <option key={t.id} value={t.id}>{t.fullName} ({t.email})</option>)}
+                    </select>
+                  </label>
+                  <button className="btn btn-primary btn-sm" disabled={!techId || busy === 'assign'} onClick={() => action('assign', { technicianUserId: techId })}>{busy === 'assign' ? 'Assigning...' : 'Assign'}</button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {isAssignedTech && wo.status === 'ASSIGNED' && (
+            <div className="sub-card action-card">
+              <h4>Respond to assignment</h4>
+              <label className="field"><span>Reason (only for reject)</span><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional note if you reject" /></label>
+              <div className="row-actions">
+                <button className="btn btn-teal btn-sm" disabled={busy === 'accept'} onClick={() => action('accept', {})}>{busy === 'accept' ? 'Accepting...' : 'Accept Job'}</button>
+                <button className="btn btn-outline btn-sm" disabled={busy === 'reject'} onClick={() => action('reject', { note })}>{busy === 'reject' ? 'Rejecting...' : 'Reject'}</button>
+              </div>
+            </div>
+          )}
+
+          {isAssignedTech && wo.status === 'ACCEPTED' && (
+            <div className="sub-card action-card">
+              <h4>Ready to work?</h4>
+              <button className="btn btn-primary btn-sm" disabled={busy === 'start'} onClick={() => action('start', {})}>{busy === 'start' ? 'Starting...' : 'Start Job'}</button>
+            </div>
+          )}
+
+          {isAssignedTech && ['IN_PROGRESS', 'RETURNED'].includes(wo.status) && (
+            <div className="sub-card action-card">
+              <h4>Record work and submit for verification</h4>
+              {wo.status === 'RETURNED' && wo.reviewNote && <Alert kind="warning">Supervisor note: {wo.reviewNote}</Alert>}
+              <div className="form-stack">
+                <label className="field"><span>Diagnosis</span><input value={submitForm.diagnosis} onChange={(e) => setSubmitForm({ ...submitForm, diagnosis: e.target.value })} placeholder="Cause of the fault" /></label>
+                <label className="field"><span>Work performed <span className="req">*</span></span><textarea rows={3} value={submitForm.workPerformed} onChange={(e) => setSubmitForm({ ...submitForm, workPerformed: e.target.value })} placeholder="Describe work done..." /></label>
+                <label className="field"><span>Parts used</span><input value={submitForm.partsUsed} onChange={(e) => setSubmitForm({ ...submitForm, partsUsed: e.target.value })} placeholder="e.g. Seal kit x1" /></label>
+                <div className="photo-picker">
+                  <div className="photo-preview" style={{ width: 64, height: 64 }}>{evidencePreview ? <img src={evidencePreview} alt="Evidence preview" /> : <Icon name="image" size={22} />}</div>
+                  <div>
+                    <strong>Evidence photo</strong>
+                    <p className="muted small">Optional. JPEG, PNG or WebP up to 2 MB.</p>
+                    <label className="btn btn-outline btn-sm file-btn">{evidencePreview ? 'Replace photo' : 'Upload photo'}<input type="file" accept="image/jpeg,image/png,image/webp" onChange={evidenceFile} hidden /></label>
+                  </div>
+                </div>
+                <div>
+                  <button className="btn btn-primary btn-sm" disabled={busy === 'submit'} onClick={() => {
+                    if (submitForm.workPerformed.trim().length < 2) { setError('Describe the work that was performed.'); return; }
+                    action('submit', { ...submitForm, evidence: submitForm.evidence || undefined });
+                  }}>{busy === 'submit' ? 'Submitting...' : 'Submit for Verification'}</button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {canHoldSla && (
+            <div className="sub-card action-card">
+              <h4>SLA timer</h4>
+              <p className="muted small">
+                {wo.slaOnHold
+                  ? 'The SLA timer is paused. Resume it to continue from the paused deadline.'
+                  : 'Pause the SLA timer when work waits on a spare part, vendor or site access. Resume extends the deadline by the paused time.'}
+              </p>
+              <div className="row-actions">
+                {wo.slaOnHold
+                  ? <button className="btn btn-teal btn-sm" disabled={busy === 'resume'} onClick={() => action('resume', {})}>{busy === 'resume' ? 'Resuming...' : 'Resume SLA'}</button>
+                  : <button className="btn btn-outline btn-sm" disabled={busy === 'hold'} onClick={() => action('hold', { note: 'SLA hold' })}>{busy === 'hold' ? 'Pausing...' : 'Pause SLA'}</button>}
+              </div>
+            </div>
+          )}
+
+          {isReviewer && wo.status === 'SUBMITTED' && (
+            <div className="sub-card action-card">
+              <h4>Verify completed work</h4>
+              <label className="field"><span>Review note (required when returning)</span><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Verification note or correction request..." /></label>
+              <div className="row-actions">
+                <button className="btn btn-teal btn-sm" disabled={busy === 'verify'} onClick={() => action('verify', { approved: true, note })}>{busy === 'verify' ? 'Saving...' : 'Approve & Complete'}</button>
+                <button className="btn btn-outline btn-sm" disabled={busy === 'verify'} onClick={() => {
+                  if (note.trim().length < 2) { setError('Add a note that tells the technician what to correct.'); return; }
+                  action('verify', { approved: false, note });
+                }}>Return for Correction</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </Modal>
+  );
+}

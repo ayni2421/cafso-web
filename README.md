@@ -1,52 +1,68 @@
-# CAFSO Network — Web Frontend
+# CAFSO Web — React + TypeScript Frontend
 
-Commercial Asset & Field-Service Orchestration Network — Web UI
+Enterprise-style web application for the CAFSO Company Asset and Field Service Operations platform.
 
-## Overview
+## Tech stack
 
-Single-page application built with React 18 (CDN), plain HTML/CSS/JS.
-No build step required — just serve with Node.js.
+- React 18 + TypeScript
+- Vite build tool
+- React Router
+- Modular source files under `src/` (no single-file app, no CDN scripts)
+- Plain CSS design system in `src/styles.css`
+- Node.js static server (`server.js`) for the built files in `public/`
 
-## Tech Stack
+## Structure
 
-- React 18 (via CDN, no bundler)
-- Babel Standalone (JSX transform in browser)
-- Pure CSS (no framework)
-- Node.js HTTP server
-
-## Role-Based Dashboards
-
-| Role | Dashboard Features |
-|------|--------------------|
-| OrgAdmin | Service status, invite team members, org overview |
-| Dispatcher | Work order queue, technician assignment |
-| Technician | Assigned jobs, field execution, evidence upload |
-| Supervisor | Verification queue, SLA monitoring |
-| Asset Manager | Asset registry, risk scoring, maintenance plans |
-| Inventory Manager | Stock levels, reorder alerts, procurement |
-| Requester | Fault reporting, request tracking |
-
-## Running
-
-```bash
-node server.js
+```
+cafso-web/
+├── index.html              Vite HTML entry
+├── src/
+│   ├── main.tsx            App entry
+│   ├── App.tsx             Routes and role guards
+│   ├── styles.css          Design system and responsive layout
+│   ├── lib/
+│   │   ├── api.ts          API client, token refresh, file download, CSV export
+│   │   ├── auth.tsx        Auth context, organization switching
+│   │   └── format.ts       Labels, dates, badge mapping
+│   ├── components/
+│   │   ├── Layout.tsx      Sidebar, top bar, notifications, org switcher, profile
+│   │   ├── Icon.tsx        Inline SVG icons
+│   │   └── ui.tsx          Modal, badges, alerts, stat cards, toast
+│   └── pages/
+│       ├── Auth.tsx        Login, register, forgot/reset password, accept invite
+│       ├── Dashboard.tsx   Role-aware operational overview
+│       ├── Assets.tsx      Asset register, photo upload, detail and history
+│       ├── Plans.tsx       Preventive maintenance plans
+│       ├── WorkOrders.tsx  Fault report, dispatch, field execution, verification
+│       ├── Inventory.tsx   Stock, reorder alerts, purchase requisitions
+│       ├── Reports.tsx     KPIs, SLA, workload, risk assets, insights, CSV export
+│       ├── Admin.tsx       Members, invitations, audit logs, company settings
+│       └── Platform.tsx    Platform admin: verify, reject, suspend, activate orgs
+├── public/                 Build output served by server.js
+├── server.js               Static server with SPA fallback (no cache, no favicon)
+└── package.json
 ```
 
-Open: http://localhost:3000
+## Commands
 
-## Backend API
+```bash
+cd cafso-web
+npm install
+npm run dev        # Vite dev server on http://127.0.0.1:5173
+npm run typecheck  # TypeScript check
+npm run build      # Build to public/
+npm start          # Serve public/ on http://localhost:3000 after build
+```
 
-Connects to the single backend in `../cafso-backend` on port 4000.
-The API host is the host name that served the web page, for example `http://localhost:4000` or `http://127.0.0.1:4000`.
+The backend is expected on port 4000 of the same host name. To use another API URL, set `VITE_API_URL` before `npm run build`.
 
-- API: http://localhost:4000
-- API docs: http://localhost:4000/api/docs
+## User interface
 
-Start the backend before you use the login, invite and asset screens.
+- Left sidebar with permission-aware sections: Overview, Operations, Asset Management, Inventory, Insights, Administration, Platform.
+- Top bar with module search (Ctrl + K), organization switcher, notifications, user profile.
+- Responsive layout: sidebar becomes a drawer on narrow screens; tables scroll inside their panel.
+- Role-based workspaces for Organization Admin, Asset Manager, Maintenance Manager, Dispatcher, Technician, Inventory Manager, Supervisor, Requester and Platform Admin.
 
-## Environment
+## API docs
 
-The API base URL uses the host name that served the page and port 4000.
-Update `const API='http://'+API_HOST+':4000'` in `public/index.html`
-to point to your deployed backend.
-The web server only serves files inside `public/` and returns `index.html` for app routes.
+Start the backend and open http://localhost:4000/api/docs.

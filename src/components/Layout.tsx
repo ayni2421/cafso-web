@@ -3,78 +3,184 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { roleLabel, timeAgo } from '../lib/format';
+import {
+  NAV_CONFIG,
+  BOTTOM_NAV,
+  PLATFORM_NAV,
+  NavItem as NavConfigItem,
+  NavSection as NavConfigSection,
+  ALL_ORG_ROLES,
+} from '../lib/navConfig';
+import { Breadcrumb } from './Breadcrumb';
 import { Icon } from './Icon';
 
-type NavItem = { label: string; to: string; icon: string; roles?: string[] };
-type NavSection = { title?: string; items: NavItem[] };
-
-const ALL_ROLES = ['ORG_ADMIN', 'ASSET_MANAGER', 'MAINTENANCE_MANAGER', 'DISPATCHER', 'TECHNICIAN', 'INVENTORY_MANAGER', 'CONTRACT_MANAGER', 'SUPERVISOR', 'REQUESTER'];
-const CONTRACT_ROLES = ['ORG_ADMIN', 'CONTRACT_MANAGER', 'SUPERVISOR', 'MAINTENANCE_MANAGER', 'ASSET_MANAGER'];
-
-function navSections(role: string, isPlatformAdmin: boolean): NavSection[] {
+function buildNavSections(role: string, isPlatformAdmin: boolean): NavConfigSection[] {
   // Platform-only administrators have no organization role.
   if (!role) {
-    return isPlatformAdmin ? [{ title: 'Platform', items: [{ label: 'Platform Dashboard', to: '/platform', icon: 'platform' }] }] : [];
+    return isPlatformAdmin ? [PLATFORM_NAV] : [];
   }
-
-  const platformSection: NavSection = {
-    title: 'Platform',
-    items: [{ label: 'Platform Dashboard', to: '/platform', icon: 'platform' }],
-  };
 
   // Technicians get a dedicated field workspace instead of the organization dashboard.
   if (role === 'TECHNICIAN') {
-    const tech: NavSection[] = [
+    const tech: NavConfigSection[] = [
       {
         title: 'Field Execution',
         items: [
-          { label: 'Field Workspace', to: '/technician', icon: 'dashboard' },
-          { label: 'My Jobs', to: '/work-orders', icon: 'workorders' },
-          { label: 'My Part Requests', to: '/technician/parts', icon: 'inventory' },
+          { key: 'field-workspace', label: 'Field Workspace', to: '/technician', icon: 'dashboard' },
+          { key: 'my-jobs', label: 'My Jobs', to: '/work-orders', icon: 'workorders' },
+          { key: 'my-parts', label: 'My Part Requests', to: '/technician/parts', icon: 'inventory' },
         ],
       },
-      { title: 'Assets & Maintenance', items: [{ label: 'All Assets', to: '/assets', icon: 'assets' }] },
+      {
+        title: 'Assets & Maintenance',
+        items: [{ key: 'assets', label: 'All Assets', to: '/assets', icon: 'assets' }],
+      },
     ];
-    if (isPlatformAdmin) tech.push(platformSection);
+    if (isPlatformAdmin) tech.push(PLATFORM_NAV);
     return tech;
   }
 
-  const workLabel = role === 'REQUESTER' ? 'My Requests' : 'Work Orders';
-  const sections: NavSection[] = [
-    { items: [{ label: 'Organization Dashboard', to: '/', icon: 'dashboard' }] },
-    {
-      title: 'Assets & Maintenance',
-      items: [
-        { label: 'All Assets', to: '/assets', icon: 'assets', roles: ALL_ROLES },
-        { label: 'Maintenance Plans', to: '/plans', icon: 'plans', roles: ['ORG_ADMIN', 'ASSET_MANAGER', 'MAINTENANCE_MANAGER'] },
-      ],
-    },
-    {
-      title: 'Work Orders & Dispatch',
-      items: [{ label: workLabel, to: '/work-orders', icon: 'workorders', roles: ALL_ROLES }],
-    },
-    {
-      title: 'Contracts & SLA',
-      items: [{ label: 'Contracts & SLA', to: '/contracts', icon: 'contracts', roles: CONTRACT_ROLES }],
-    },
-    {
-      title: 'Inventory & Procurement',
-      items: [{ label: 'Stock & Requisitions', to: '/inventory', icon: 'inventory', roles: ['ORG_ADMIN', 'INVENTORY_MANAGER'] }],
-    },
-    {
-      title: 'Reports & Analytics',
-      items: [{ label: 'Reports & Analytics', to: '/reports', icon: 'reports', roles: ['ORG_ADMIN', 'SUPERVISOR', 'MAINTENANCE_MANAGER', 'DISPATCHER'] }],
-    },
-    {
-      title: 'Identity & Access',
-      items: [{ label: 'Organization Admin', to: '/admin', icon: 'admin', roles: ['ORG_ADMIN'] }],
-    },
-  ];
-  const filtered = sections
-    .map((s) => ({ ...s, items: s.items.filter((i) => !i.roles || i.roles.includes(role)) }))
-    .filter((s) => s.items.length > 0);
-  if (isPlatformAdmin) filtered.push(platformSection);
+  const filtered: NavConfigSection[] = NAV_CONFIG
+    .map((section) => ({
+      ...section,
+      items: section.items
+        .filter((item) => !item.roles || item.roles.includes(role))
+        .map((item) => ({
+          ...item,
+          subItems: item.subItems?.filter((sub) => !sub.roles || sub.roles.includes(role)),
+        })),
+    }))
+    .filter((section) => section.items.length > 0);
+
+  if (isPlatformAdmin) filtered.push(PLATFORM_NAV);
   return filtered;
+}
+
+interface SidebarNavItemProps {
+  item: NavConfigItem;
+  isExpanded: boolean;
+  onToggle: () => void;
+  onClose: () => void;
+}
+
+function SidebarNavItem({ item, isExpanded, onToggle, onClose }: SidebarNavItemProps) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  // In the tablet icon-only rail the submenu is hidden, so the icon opens the first page.
+  const isTabletRail = () => typeof window !== 'undefined' && window.matchMedia('(min-width: 641px) and (max-width: 1024px)').matches;
+  const handleParentClick = () => {
+    if (isTabletRail() && item.subItems && item.subItems.length > 0) {
+      navigate(item.subItems[0].to);
+      onClose();
+      return;
+    }
+    onToggle();
+  };
+
+  if (!item.subItems || item.subItems.length === 0) {
+    // Plain nav link (no submenu)
+    return (
+      <NavLink
+        to={item.to!}
+        end={item.to === '/' || item.to === '/technician' || item.to === '/technician/parts'}
+        className={({ isActive }) => 'nav-link' + (isActive ? ' active' : '')}
+        aria-current={location.pathname === item.to ? 'page' : undefined}
+        onClick={onClose}
+        title={item.label}
+      >
+        <Icon name={item.icon} size={18} />
+        <span>{item.label}</span>
+      </NavLink>
+    );
+  }
+
+  // Expandable item with submenu
+  const isActive = item.subItems.some(sub => location.pathname === sub.to || location.pathname.startsWith(sub.to + '/'));
+
+  return (
+    <div className={'nav-group' + (isExpanded ? ' expanded' : '') + (isActive ? ' active' : '')}>
+      <button
+        className={'nav-link nav-parent' + (isActive ? ' active' : '')}
+        onClick={handleParentClick}
+        aria-expanded={isExpanded}
+        title={item.label}
+      >
+        <Icon name={item.icon} size={18} />
+        <span>{item.label}</span>
+        <Icon name="chevron" size={14} className={'nav-chevron' + (isExpanded ? ' rotated' : '')} />
+      </button>
+      {isExpanded && (
+        <div className="nav-submenu">
+          {item.subItems.map(sub => (
+            <NavLink
+              key={sub.to}
+              to={sub.to}
+              end
+              className={({ isActive }) => 'nav-sublink' + (isActive ? ' active' : '')}
+              aria-current={location.pathname === sub.to ? 'page' : undefined}
+              onClick={onClose}
+            >
+              {sub.label}
+            </NavLink>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const QUICK_CREATE_ITEMS = [
+  { label: 'New Work Order', to: '/work-orders?new=1', icon: 'workorders', roles: ['ORG_ADMIN','MAINTENANCE_MANAGER','DISPATCHER','SUPERVISOR','REQUESTER'] },
+  { label: 'Register Asset', to: '/assets?new=1', icon: 'assets', roles: ['ORG_ADMIN','ASSET_MANAGER'] },
+  { label: 'New Maintenance Request', to: '/work-orders?new=1', icon: 'plans', roles: ['ORG_ADMIN','MAINTENANCE_MANAGER','ASSET_MANAGER','REQUESTER'] },
+  { label: 'New Purchase Request', to: '/procurement/requests?new=1', icon: 'inventory', roles: ['ORG_ADMIN','INVENTORY_MANAGER'] },
+];
+
+function QuickCreateMenu({ role, activeOrgId }: { role: string; activeOrgId: string | null }) {
+  const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  if (!activeOrgId) return null;
+  const items = QUICK_CREATE_ITEMS.filter(i => i.roles.includes(role));
+  if (items.length === 0) return null;
+
+  return (
+    <div className="topbar-pop">
+      <button className="icon-btn" aria-label="Quick create" onClick={() => setOpen(v => !v)} title="Quick Create">
+        <Icon name="plus" size={20} />
+      </button>
+      {open && (
+        <>
+          <div className="menu-backdrop" onClick={() => setOpen(false)} />
+          <div className="quick-create-menu">
+            <div className="quick-create-head">Quick Create</div>
+            {items.map(item => (
+              <button key={item.to} className="quick-create-item" onClick={() => { setOpen(false); navigate(item.to); }}>
+                <Icon name={item.icon} size={16} />
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function HelpButton() {
+  const navigate = useNavigate();
+  return (
+    <button className="icon-btn" aria-label="Help and support" onClick={() => navigate('/help')} title="Help & Support">
+      <Icon name="help" size={20} />
+    </button>
+  );
 }
 
 function Logo({ compact }: { compact?: boolean }) {
@@ -170,13 +276,21 @@ export default function Layout() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [profileOpen, setProfileOpen] = useState(false);
+  const [expandedItem, setExpandedItem] = useState<string | null>(null);
   const location = useLocation();
   const navigate = useNavigate();
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const sections = navSections(role, !!user?.isPlatformAdmin);
+  const toggleExpand = (key: string) => {
+    setExpandedItem(prev => prev === key ? null : key);
+  };
+
+  const sections = buildNavSections(role, !!user?.isPlatformAdmin);
   const displayRole = user?.isPlatformAdmin && location.pathname === '/platform' ? 'PLATFORM_ADMIN' : role;
-  const allLinks = sections.flatMap((s) => s.items);
+  const allLinks = sections.flatMap(s => s.items.flatMap(item => [
+    ...(item.to ? [{ label: item.label, to: item.to, icon: item.icon }] : []),
+    ...(item.subItems?.map(sub => ({ label: sub.label, to: sub.to, icon: item.icon })) ?? [])
+  ]));
   const results = search.trim()
     ? allLinks.filter((l) => l.label.toLowerCase().includes(search.trim().toLowerCase()))
     : [];
@@ -185,6 +299,19 @@ export default function Layout() {
     setDrawerOpen(false);
     setSearch('');
     setProfileOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const path = location.pathname;
+    for (const section of NAV_CONFIG) {
+      for (const item of section.items) {
+        if (item.subItems?.some(sub => path === sub.to || path.startsWith(sub.to + '/'))) {
+          setExpandedItem(item.key);
+          return;
+        }
+      }
+    }
+    // Don't collapse if already expanded — user may have manually expanded
   }, [location.pathname]);
 
   useEffect(() => {
@@ -198,6 +325,13 @@ export default function Layout() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  useEffect(() => {
+    if (!profileOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setProfileOpen(false); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [profileOpen]);
+
   const usable = (user?.memberships || []).filter((m) => !['SUSPENDED', 'REJECTED'].includes(m.orgStatus));
   const initials = (user?.fullName || 'U').split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
   const dateLabel = new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
@@ -210,19 +344,38 @@ export default function Layout() {
           <div className="nav-section" key={idx}>
             {section.title && <div className="nav-title">{section.title}</div>}
             {section.items.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.to === '/' || item.to === '/technician' || item.to === '/technician/parts'}
-                className={({ isActive }) => 'nav-link' + (isActive ? ' active' : '')}
-              >
-                <Icon name={item.icon} size={18} />
-                <span>{item.label}</span>
-              </NavLink>
+              <SidebarNavItem
+                key={item.key}
+                item={item}
+                isExpanded={expandedItem === item.key}
+                onToggle={() => toggleExpand(item.key)}
+                onClose={() => setDrawerOpen(false)}
+              />
             ))}
           </div>
         ))}
       </nav>
+      <div className="sidebar-bottom">
+        <div className="sidebar-bottom-divider" />
+        {BOTTOM_NAV.items.map(item => (
+          <NavLink
+            key={item.key}
+            to={item.to!}
+            className={({ isActive }) => 'nav-link' + (isActive ? ' active' : '')}
+            onClick={() => setDrawerOpen(false)}
+          >
+            <Icon name={item.icon} size={18} />
+            <span>{item.label}</span>
+          </NavLink>
+        ))}
+        <button
+          className="nav-link"
+          onClick={() => { logout(); navigate('/login'); }}
+        >
+          <Icon name="logout" size={18} />
+          <span>Sign Out</span>
+        </button>
+      </div>
       <div className="sidebar-footer">
         <div className="sidebar-org">
           <Icon name={activeOrgId ? 'building' : 'platform'} size={18} />
@@ -288,6 +441,8 @@ export default function Layout() {
                 <span>Platform Administration</span>
               </div>
             )}
+            <QuickCreateMenu role={role} activeOrgId={activeOrgId} />
+            <HelpButton />
             {activeOrgId && <NotificationBell />}
             <div className="topbar-pop profile-wrap">
               <button className="profile-btn" onClick={() => setProfileOpen((v) => !v)} aria-label="User menu">
@@ -307,8 +462,26 @@ export default function Layout() {
                       <span>{user?.email}</span>
                       <span className="role-chip">{roleLabel(displayRole || (user?.isPlatformAdmin ? 'PLATFORM_ADMIN' : ''))}</span>
                     </div>
-                    <button onClick={() => { setProfileOpen(false); logout(); navigate('/login'); }}>
-                      <Icon name="logout" size={16} /> Sign out
+                    <button className="profile-menu-item" onClick={() => { setProfileOpen(false); navigate('/profile'); }}>
+                      <Icon name="users" size={16} /> My Profile
+                    </button>
+                    {['TECHNICIAN','DISPATCHER','MAINTENANCE_MANAGER','SUPERVISOR'].includes(role) && (
+                      <button className="profile-menu-item" onClick={() => { setProfileOpen(false); navigate('/my-tasks'); }}>
+                        <Icon name="workorders" size={16} /> My Tasks
+                      </button>
+                    )}
+                    <button className="profile-menu-item" onClick={() => { setProfileOpen(false); navigate('/settings/account'); }}>
+                      <Icon name="admin" size={16} /> Account Settings
+                    </button>
+                    <button className="profile-menu-item" onClick={() => { setProfileOpen(false); navigate('/settings/security'); }}>
+                      <Icon name="shield" size={16} /> Security &amp; Password
+                    </button>
+                    <button className="profile-menu-item" onClick={() => { setProfileOpen(false); navigate('/settings/sessions'); }}>
+                      <Icon name="clock" size={16} /> Active Sessions
+                    </button>
+                    <div className="profile-menu-divider" />
+                    <button className="profile-menu-item danger" onClick={() => { setProfileOpen(false); logout(); navigate('/login'); }}>
+                      <Icon name="logout" size={16} /> Sign Out
                     </button>
                   </div>
                 </>
@@ -318,6 +491,7 @@ export default function Layout() {
         </header>
 
         <main className="workspace">
+          <Breadcrumb />
           <Outlet />
         </main>
         <footer className="app-footer">

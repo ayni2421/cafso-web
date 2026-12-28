@@ -27,7 +27,14 @@ const CATEGORIES = ['MECHANICAL', 'HVAC', 'ELECTRICAL', 'PLUMBING', 'STRUCTURAL'
 const CONDITIONS = ['EXCELLENT', 'GOOD', 'FAIR', 'POOR', 'CRITICAL'];
 const STATUSES = ['OPERATIONAL', 'UNDER_MAINTENANCE', 'OUT_OF_SERVICE', 'RETIRED'];
 
-export default function Assets() {
+interface AssetTabProps {
+  assets: any[];
+  role: string;
+  onToast: (msg: string) => void;
+  onAssetsChange: (assets: any[]) => void;
+}
+
+export default function Assets({ initialTab }: { initialTab?: string } = {}) {
   const { role } = useAuth();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -59,6 +66,14 @@ export default function Assets() {
     }
   }, [params, setParams]);
 
+  const activeTab = initialTab || 'list';
+  const assetTabProps: AssetTabProps = {
+    assets,
+    role,
+    onToast: setToast,
+    onAssetsChange: setAssets,
+  };
+
   const filtered = useMemo(() => assets.filter((a) => {
     const q = search.trim().toLowerCase();
     const matchQ = !q || [a.name, a.assetCode, a.category, a.location, a.manufacturer, a.serialNumber].some((v) => String(v || '').toLowerCase().includes(q));
@@ -74,53 +89,71 @@ export default function Assets() {
         </div>
         <div className="page-head-actions">
           <button className="btn btn-outline btn-sm" onClick={load}><Icon name="refresh" size={15} /> Refresh</button>
-          {canWrite && <button className="btn btn-primary btn-sm" onClick={() => setAddOpen(true)}><Icon name="plus" size={15} /> Add Asset</button>}
+          {activeTab === 'list' && canWrite && <button className="btn btn-primary btn-sm" onClick={() => setAddOpen(true)}><Icon name="plus" size={15} /> Add Asset</button>}
         </div>
       </div>
       {error && <Alert kind="error">{error}</Alert>}
       <Toast message={toast} onClose={() => setToast('')} />
-
-      <div className="toolbar">
-        <div className="toolbar-search"><Icon name="search" size={16} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name, code, location..." /></div>
-        <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} aria-label="Filter by status">
-          <option value="">All statuses</option>
-          {STATUSES.map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}
-        </select>
-        <span className="toolbar-count">{filtered.length} asset{filtered.length === 1 ? '' : 's'}</span>
-      </div>
-
-      <div className="panel">
-        {loading ? <Loading /> : filtered.length === 0 ? (
-          <EmptyState title="No assets found" text={assets.length === 0 ? 'Register the first company asset to start maintenance tracking.' : 'Try a different search or filter.'} action={canWrite && assets.length === 0 ? <button className="btn btn-primary btn-sm" onClick={() => setAddOpen(true)}>Add Asset</button> : undefined} />
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Asset</th><th className="hide-sm">Category</th><th className="hide-sm">Location</th><th>Condition</th><th>Status</th><th className="hide-sm">Risk</th><th></th></tr></thead>
-              <tbody>
-                {filtered.map((a) => (
-                  <tr key={a.id} className="row-click" onClick={() => setDetailId(a.id)}>
-                    <td>
-                      <div className="asset-cell">
-                        <PhotoThumb assetId={a.id} />
-                        <div><strong>{a.name}</strong><div className="muted small mono">{a.assetCode}</div></div>
-                      </div>
-                    </td>
-                    <td className="hide-sm">{titleCase(a.category)}</td>
-                    <td className="hide-sm">{a.location || '—'}</td>
-                    <td><Badge value={a.condition} /></td>
-                    <td><Badge value={a.status} /></td>
-                    <td className="hide-sm"><span className={'risk risk-' + (a.riskScore >= 75 ? 'high' : a.riskScore >= 50 ? 'mid' : 'low')}>{a.riskScore}</span></td>
-                    <td><button className="btn btn-outline btn-xs" onClick={(e) => { e.stopPropagation(); setDetailId(a.id); }}>Open</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+      <div className="tabs">
+        <button className={activeTab === 'list' ? 'active' : ''} onClick={() => navigate('/assets')}>All Assets</button>
+        {['ORG_ADMIN','ASSET_MANAGER','MAINTENANCE_MANAGER'].includes(role) && (
+          <button className={activeTab === 'categories' ? 'active' : ''} onClick={() => navigate('/assets/categories')}>Categories</button>
+        )}
+        {['ORG_ADMIN','ASSET_MANAGER','MAINTENANCE_MANAGER'].includes(role) && (
+          <button className={activeTab === 'locations' ? 'active' : ''} onClick={() => navigate('/assets/locations')}>Locations</button>
+        )}
+        <button className={activeTab === 'maintenance-history' ? 'active' : ''} onClick={() => navigate('/assets/maintenance-history')}>Maintenance History</button>
+        {['ORG_ADMIN','ASSET_MANAGER','MAINTENANCE_MANAGER','SUPERVISOR'].includes(role) && (
+          <button className={activeTab === 'inspections' ? 'active' : ''} onClick={() => navigate('/assets/inspections')}>Inspections</button>
+        )}
+        {['ORG_ADMIN','ASSET_MANAGER'].includes(role) && (
+          <button className={activeTab === 'lifecycle' ? 'active' : ''} onClick={() => navigate('/assets/lifecycle')}>Lifecycle</button>
         )}
       </div>
 
-      {addOpen && <AddAssetModal onClose={() => setAddOpen(false)} onSaved={(asset) => { setAssets((list) => [asset, ...list]); setAddOpen(false); setToast('Asset ' + asset.assetCode + ' registered.'); }} />}
-      {detailId && <AssetDetailModal assetId={detailId} canWrite={canWrite} onClose={() => setDetailId(null)} onChanged={(updated, msg) => { setAssets((list) => list.map((a) => a.id === updated.id ? updated : a)); setToast(msg); }} onOpenWorkOrder={(id) => { setDetailId(null); navigate('/work-orders?open=' + id); }} />}
+      {activeTab === 'list' && (
+        <>
+          <div className="toolbar">
+            <div className="toolbar-search"><Icon name="search" size={16} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name, code, location..." /></div>
+            <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} aria-label="Filter by status">
+              <option value="">All statuses</option>
+              {STATUSES.map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}
+            </select>
+            <span className="toolbar-count">{filtered.length} asset{filtered.length === 1 ? '' : 's'}</span>
+          </div>
+          <div className="panel">
+            {loading ? <Loading /> : filtered.length === 0 ? (
+              <EmptyState title="No assets found" text={assets.length === 0 ? 'Register the first company asset to start maintenance tracking.' : 'Try a different search or filter.'} action={canWrite && assets.length === 0 ? <button className="btn btn-primary btn-sm" onClick={() => setAddOpen(true)}>Add Asset</button> : undefined} />
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Asset</th><th className="hide-sm">Category</th><th className="hide-sm">Location</th><th>Condition</th><th>Status</th><th className="hide-sm">Risk</th><th></th></tr></thead>
+                  <tbody>
+                    {filtered.map((a) => (
+                      <tr key={a.id} className="row-click" onClick={() => setDetailId(a.id)}>
+                        <td><div className="asset-cell"><PhotoThumb assetId={a.id} /><div><strong>{a.name}</strong><div className="muted small mono">{a.assetCode}</div></div></div></td>
+                        <td className="hide-sm">{titleCase(a.category)}</td>
+                        <td className="hide-sm">{a.location || '—'}</td>
+                        <td><Badge value={a.condition} /></td>
+                        <td><Badge value={a.status} /></td>
+                        <td className="hide-sm"><span className={'risk risk-' + (a.riskScore >= 75 ? 'high' : a.riskScore >= 50 ? 'mid' : 'low')}>{a.riskScore}</span></td>
+                        <td><button className="btn btn-outline btn-xs" onClick={(e) => { e.stopPropagation(); setDetailId(a.id); }}>Open</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+          {addOpen && <AddAssetModal onClose={() => setAddOpen(false)} onSaved={(asset) => { setAssets((list) => [asset, ...list]); setAddOpen(false); setToast('Asset ' + asset.assetCode + ' registered.'); }} />}
+          {detailId && <AssetDetailModal assetId={detailId} canWrite={canWrite} onClose={() => setDetailId(null)} onChanged={(updated, msg) => { setAssets((list) => list.map((a) => a.id === updated.id ? updated : a)); setToast(msg); }} onOpenWorkOrder={(id) => { setDetailId(null); navigate('/work-orders?open=' + id); }} />}
+        </>
+      )}
+      {activeTab === 'categories' && <AssetCategoriesTab {...assetTabProps} />}
+      {activeTab === 'locations' && <AssetLocationsTab {...assetTabProps} />}
+      {activeTab === 'maintenance-history' && <MaintenanceHistoryTab {...assetTabProps} />}
+      {activeTab === 'inspections' && <AssetInspectionsTab {...assetTabProps} />}
+      {activeTab === 'lifecycle' && <AssetLifecycleTab {...assetTabProps} />}
     </div>
   );
 }
@@ -306,5 +339,324 @@ function AssetDetailModal({ assetId, canWrite, onClose, onChanged, onOpenWorkOrd
         </div>
       )}
     </Modal>
+  );
+}
+
+// ======= AssetCategoriesTab =======
+function AssetCategoriesTab({ assets }: AssetTabProps) {
+  const navigate = useNavigate();
+  const groups = useMemo(() => {
+    const map: Record<string, { count: number; totalRisk: number }> = {};
+    for (const a of assets) {
+      if (!map[a.category]) map[a.category] = { count: 0, totalRisk: 0 };
+      map[a.category].count++;
+      map[a.category].totalRisk += a.riskScore ?? 0;
+    }
+    return Object.entries(map)
+      .map(([category, { count, totalRisk }]) => ({ category, count, avgRisk: Math.round(totalRisk / count) }))
+      .sort((a, b) => b.avgRisk - a.avgRisk);
+  }, [assets]);
+  if (assets.length === 0) return <div className="panel"><EmptyState title="No assets" text="Register assets to see category groupings." /></div>;
+  return (
+    <div className="panel">
+      <div className="panel-head"><div><h3>Asset Categories</h3><p>Assets grouped by category with average risk score</p></div></div>
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>Category</th><th>Assets</th><th>Avg Risk</th></tr></thead>
+          <tbody>
+            {groups.map(g => (
+              <tr key={g.category} className="row-click" onClick={() => navigate('/assets?category=' + g.category)}>
+                <td><strong>{titleCase(g.category)}</strong></td>
+                <td>{g.count}</td>
+                <td><span className={'risk risk-' + (g.avgRisk >= 75 ? 'high' : g.avgRisk >= 50 ? 'mid' : 'low')}>{g.avgRisk}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ======= AssetLocationsTab =======
+function AssetLocationsTab({ assets }: AssetTabProps) {
+  const navigate = useNavigate();
+  const groups = useMemo(() => {
+    const map: Record<string, { total: number; underMaintenance: number }> = {};
+    for (const a of assets) {
+      const loc = a.location || 'No location';
+      if (!map[loc]) map[loc] = { total: 0, underMaintenance: 0 };
+      map[loc].total++;
+      if (a.status === 'UNDER_MAINTENANCE') map[loc].underMaintenance++;
+    }
+    return Object.entries(map)
+      .map(([location, { total, underMaintenance }]) => ({ location, total, underMaintenance }))
+      .sort((a, b) => b.total - a.total);
+  }, [assets]);
+  if (assets.length === 0) return <div className="panel"><EmptyState title="No assets" text="Register assets to see location groupings." /></div>;
+  return (
+    <div className="panel">
+      <div className="panel-head"><div><h3>Asset Locations</h3><p>Assets grouped by location</p></div></div>
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>Location</th><th>Total Assets</th><th>Under Maintenance</th></tr></thead>
+          <tbody>
+            {groups.map(g => (
+              <tr key={g.location} className="row-click" onClick={() => navigate('/assets?location=' + encodeURIComponent(g.location))}>
+                <td><strong>{g.location}</strong></td>
+                <td>{g.total}</td>
+                <td>{g.underMaintenance > 0 ? <span className="text-warning">{g.underMaintenance}</span> : '0'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ======= MaintenanceHistoryTab =======
+function MaintenanceHistoryTab(_props: AssetTabProps) {
+  const [woHistory, setWoHistory] = useState<any[]>([]);
+  const [histLoading, setHistLoading] = useState(true);
+  const [histError, setHistError] = useState('');
+  const [assetSearch, setAssetSearch] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [activityType, setActivityType] = useState<'ALL' | 'WO' | 'LOG'>('ALL');
+
+  async function load() {
+    setHistLoading(true); setHistError('');
+    try {
+      const res = await api('/api/v1/work-orders');
+      setWoHistory(res.data.filter((o: any) => o.status === 'COMPLETED'));
+    } catch (err: any) { setHistError(err.message); }
+    setHistLoading(false);
+  }
+  useEffect(() => { load(); }, []);
+
+  const filtered = useMemo(() => woHistory.filter(o => {
+    const q = assetSearch.trim().toLowerCase();
+    if (q && !String((o.assetName || '') + (o.assetCode || '')).toLowerCase().includes(q)) return false;
+    if (fromDate && o.completedAt && o.completedAt.slice(0, 10) < fromDate) return false;
+    if (toDate && o.completedAt && o.completedAt.slice(0, 10) > toDate) return false;
+    if (activityType === 'LOG') return false;
+    return true;
+  }), [woHistory, assetSearch, fromDate, toDate, activityType]);
+
+  if (histLoading) return <Loading />;
+  if (histError) return <Alert kind="error">{histError} <button className="link-btn" onClick={load}>Retry</button></Alert>;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="toolbar" style={{ flexWrap: 'wrap' }}>
+        <div className="toolbar-search"><Icon name="search" size={16} /><input value={assetSearch} onChange={e => setAssetSearch(e.target.value)} placeholder="Filter by asset..." /></div>
+        <label className="field" style={{ flex: '0 0 auto' }}><span style={{ fontSize: '.75rem' }}>From</span><input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} style={{ width: 140 }} /></label>
+        <label className="field" style={{ flex: '0 0 auto' }}><span style={{ fontSize: '.75rem' }}>To</span><input type="date" value={toDate} onChange={e => setToDate(e.target.value)} style={{ width: 140 }} /></label>
+        <select value={activityType} onChange={e => setActivityType(e.target.value as any)}>
+          <option value="ALL">All activity</option>
+          <option value="WO">Work Orders only</option>
+          <option value="LOG">Maintenance Logs only</option>
+        </select>
+        <span className="toolbar-count">{filtered.length} record{filtered.length === 1 ? '' : 's'}</span>
+      </div>
+      <div className="panel">
+        {filtered.length === 0
+          ? <EmptyState title="No maintenance history" text="No completed work orders match the current filters." />
+          : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Asset</th><th>Type</th><th>Title</th><th>Completed</th><th className="hide-sm">Completed By</th></tr></thead>
+                <tbody>
+                  {filtered.map(o => (
+                    <tr key={o.id}>
+                      <td>{o.assetName || '—'}</td>
+                      <td><span className="badge badge-blue">Work Order</span></td>
+                      <td><strong>{o.title}</strong></td>
+                      <td>{o.completedAt ? formatDate(o.completedAt) : '—'}</td>
+                      <td className="hide-sm">{o.assignedTechnician || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        }
+      </div>
+    </div>
+  );
+}
+
+// ======= AssetInspectionsTab =======
+function AssetInspectionsTab({ onToast }: AssetTabProps) {
+  const [plans, setPlans] = useState<any[]>([]);
+  const [inspLoading, setInspLoading] = useState(true);
+  const [inspError, setInspError] = useState('');
+  const [completing, setCompleting] = useState<string | null>(null);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [inlineOpen, setInlineOpen] = useState<string | null>(null);
+
+  async function load() {
+    setInspLoading(true); setInspError('');
+    try {
+      const res = await api('/api/v1/maintenance-plans');
+      setPlans(res.data.filter((p: any) => p.planType === 'INSPECTION'));
+    } catch (err: any) { setInspError(err.message); }
+    setInspLoading(false);
+  }
+  useEffect(() => { load(); }, []);
+
+  async function recordCompletion(planId: string) {
+    setCompleting(planId);
+    try {
+      const res = await api('/api/v1/maintenance-plans/' + planId + '/complete', { method: 'POST', body: { notes: notes[planId] || undefined } });
+      setPlans(prev => prev.map(p => p.id === planId ? res.data : p));
+      setInlineOpen(null);
+      setNotes(prev => { const n = { ...prev }; delete n[planId]; return n; });
+      onToast('Inspection recorded.');
+    } catch (err: any) { setInspError(err.message || 'Could not record inspection completion.'); }
+    setCompleting(null);
+  }
+
+  const dueStateBadge = (state: string) => {
+    const cls: Record<string, string> = { OVERDUE: 'badge-red', DUE_SOON: 'badge-amber', SCHEDULED: 'badge-green', PAUSED: 'badge-slate' };
+    return <span className={'badge ' + (cls[state] || 'badge-slate')}>{titleCase(state)}</span>;
+  };
+
+  if (inspLoading) return <Loading />;
+  if (inspError) return <Alert kind="error">{inspError} <button className="link-btn" onClick={load}>Retry</button></Alert>;
+  return (
+    <div className="panel">
+      <div className="panel-head"><div><h3>Asset Inspections</h3><p>Scheduled inspections and compliance tracking</p></div></div>
+      {plans.length === 0
+        ? <EmptyState title="No inspection plans" text="Create maintenance plans with type INSPECTION to track inspections." />
+        : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Asset</th><th>Inspection Plan</th><th className="hide-sm">Last Completed</th><th>Next Due</th><th>Status</th><th></th></tr></thead>
+              <tbody>
+                {plans.map(p => (
+                  <React.Fragment key={p.id}>
+                    <tr>
+                      <td>{p.assetName}</td>
+                      <td><strong>{p.title}</strong></td>
+                      <td className="hide-sm">{p.lastCompletedAt ? formatDate(p.lastCompletedAt) : '—'}</td>
+                      <td>{p.nextDueDate}</td>
+                      <td>{dueStateBadge(p.dueState)}</td>
+                      <td>{p.status === 'ACTIVE' && <button className="btn btn-outline btn-xs" onClick={() => setInlineOpen(inlineOpen === p.id ? null : p.id)}>Record Completion</button>}</td>
+                    </tr>
+                    {inlineOpen === p.id && (
+                      <tr>
+                        <td colSpan={6}>
+                          <div style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '8px 0', flexWrap: 'wrap' }}>
+                            <input value={notes[p.id] || ''} onChange={e => setNotes(prev => ({ ...prev, [p.id]: e.target.value }))} placeholder="Optional notes..." style={{ flex: 1, minWidth: 200 }} />
+                            <button className="btn btn-teal btn-sm" disabled={completing === p.id} onClick={() => recordCompletion(p.id)}>{completing === p.id ? 'Saving...' : 'Confirm'}</button>
+                            <button className="btn btn-outline btn-sm" onClick={() => setInlineOpen(null)}>Cancel</button>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+      }
+    </div>
+  );
+}
+
+// ======= AssetLifecycleTab =======
+const LIFECYCLE_STAGES = ['OPERATIONAL', 'UNDER_MAINTENANCE', 'OUT_OF_SERVICE', 'RETIRED'] as const;
+const STAGE_LABELS: Record<string, string> = {
+  OPERATIONAL: 'Operational', UNDER_MAINTENANCE: 'Under Maintenance',
+  OUT_OF_SERVICE: 'Out of Service', RETIRED: 'Retired',
+};
+
+function AssetLifecycleTab({ assets, onToast, onAssetsChange }: AssetTabProps) {
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [newStatus, setNewStatus] = useState('OPERATIONAL');
+  const [applying, setApplying] = useState(false);
+  const [lifecycleError, setLifecycleError] = useState('');
+
+  const grouped = useMemo(() => {
+    const map: Record<string, any[]> = {};
+    for (const s of LIFECYCLE_STAGES) map[s] = [];
+    for (const a of assets) {
+      if (map[a.status]) map[a.status].push(a);
+      else map['OPERATIONAL'].push(a);
+    }
+    return map;
+  }, [assets]);
+
+  function toggleSelect(id: string) {
+    setSelectedIds(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  }
+
+  function daysInStatus(a: any): number {
+    return Math.floor((Date.now() - Date.parse(a.updatedAt)) / 86400000);
+  }
+
+  async function applyBulk() {
+    setApplying(true); setLifecycleError('');
+    const ids = Array.from(selectedIds);
+    const results = await Promise.allSettled(
+      ids.map(id => api('/api/v1/assets/' + id, { method: 'PATCH', body: { status: newStatus } }))
+    );
+    const updated: any[] = [];
+    const failed: string[] = [];
+    results.forEach((r, i) => {
+      if (r.status === 'fulfilled') updated.push(r.value.data);
+      else failed.push(ids[i] + ': ' + ((r as any).reason?.message || 'Error'));
+    });
+    if (updated.length > 0) {
+      onAssetsChange(assets.map(a => updated.find(x => x.id === a.id) ?? a));
+      setSelectedIds(new Set());
+      onToast(updated.length + ' asset' + (updated.length === 1 ? '' : 's') + ' updated.');
+    }
+    if (failed.length > 0) setLifecycleError(failed.join('; '));
+    setApplying(false);
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {lifecycleError && <Alert kind="error">{lifecycleError}</Alert>}
+      {selectedIds.size > 0 && (
+        <div className="panel" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 16px', background: '#eff6ff' }}>
+          <strong>{selectedIds.size} selected</strong>
+          <span>Move to:</span>
+          <select value={newStatus} onChange={e => setNewStatus(e.target.value)} style={{ width: 'auto' }}>
+            {LIFECYCLE_STAGES.map(s => <option key={s} value={s}>{STAGE_LABELS[s]}</option>)}
+          </select>
+          <button className="btn btn-primary btn-sm" disabled={applying} onClick={applyBulk}>{applying ? 'Applying...' : 'Apply'}</button>
+          <button className="btn btn-outline btn-sm" onClick={() => setSelectedIds(new Set())}>Clear</button>
+        </div>
+      )}
+      {LIFECYCLE_STAGES.map(stage => (
+        <div key={stage} className="panel">
+          <div className="panel-head"><div><h3>{STAGE_LABELS[stage]} ({grouped[stage].length})</h3></div></div>
+          {grouped[stage].length === 0
+            ? <div className="empty-inline">No assets in this stage.</div>
+            : (
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th style={{ width: 32 }}></th><th>Asset</th><th className="hide-sm">Code</th><th className="hide-sm">Days in Status</th></tr></thead>
+                  <tbody>
+                    {grouped[stage].map(a => (
+                      <tr key={a.id}>
+                        <td><input type="checkbox" checked={selectedIds.has(a.id)} onChange={() => toggleSelect(a.id)} aria-label={'Select ' + a.name} /></td>
+                        <td><div className="asset-cell"><PhotoThumb assetId={a.id} size={36} /><strong>{a.name}</strong></div></td>
+                        <td className="hide-sm"><span className="mono">{a.assetCode}</span></td>
+                        <td className="hide-sm">{daysInStatus(a)} day{daysInStatus(a) === 1 ? '' : 's'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          }
+        </div>
+      ))}
+    </div>
   );
 }

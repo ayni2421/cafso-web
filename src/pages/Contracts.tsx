@@ -4,9 +4,36 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { Alert, Badge, EmptyState, Loading, Modal, StatCard, Toast } from '../components/ui';
 import { Icon } from '../components/Icon';
+
 import { formatDate, formatDateTime, percent, titleCase } from '../lib/format';
 
+interface ContractTabProps {
+  contracts: any[];
+  overview: any;
+  assets: any[];
+  canManage: boolean;
+  onToast: (msg: string) => void;
+  onDetail: (id: string) => void;
+  onNewContract: () => void;
+  navigate: (to: string) => void;
+}
+
 const PRIORITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
+const CONTRACT_PRIORITIES = PRIORITIES;
+
+// Pure derivations shared by the Contracts tabs and the property tests.
+export const filterServiceAgreements = (contracts: any[]) =>
+  contracts.filter((c) => c.contractType === 'SERVICE' || c.contractType === 'WARRANTY');
+
+export const filterActiveContracts = (contracts: any[]) =>
+  contracts.filter((c) => c.status === 'ACTIVE' || c.status === 'EXPIRING');
+
+export const filterExpiringContracts = (contracts: any[]) =>
+  contracts.filter((c) => ['ACTIVE', 'EXPIRING', 'EXPIRED'].includes(c.status));
+
+export const sortContractsByEndDate = (contracts: any[]) =>
+  [...contracts].sort((a, b) => String(a.endDate).localeCompare(String(b.endDate)));
+
 const CONTRACT_TYPES = ['MAINTENANCE', 'SERVICE', 'LEASE', 'WARRANTY', 'INSPECTION', 'OTHER'];
 const STATUS_FILTERS = ['', 'ACTIVE', 'EXPIRING', 'EXPIRED', 'SCHEDULED', 'TERMINATED'];
 const DEFAULT_SLA: Record<string, { responseHours: number; resolutionHours: number }> = {
@@ -19,7 +46,8 @@ const DEFAULT_SLA: Record<string, { responseHours: number; resolutionHours: numb
 const money = (value: number | null | undefined, currency?: string) =>
   value == null ? '—' : (currency || 'USD') + ' ' + Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 });
 
-export default function Contracts() {
+
+export default function Contracts({ initialTab }: { initialTab?: string } = {}) {
   const { role } = useAuth();
   const navigate = useNavigate();
   const canManage = ['ORG_ADMIN', 'CONTRACT_MANAGER'].includes(role);
@@ -60,6 +88,14 @@ export default function Contracts() {
     api('/api/v1/contracts/overview').then((o) => setOverview(o.data)).catch(() => {});
   }
 
+  const activeTab = initialTab || 'contracts';
+  const contractTabProps: ContractTabProps = {
+    contracts, overview, assets, canManage,
+    onToast: setToast,
+    onDetail: (id) => setDetailId(id),
+    onNewContract: () => setNewOpen(true),
+    navigate,
+  };
   const counts = overview?.contracts || {};
   const sla = overview?.sla || {};
 
@@ -72,12 +108,23 @@ export default function Contracts() {
         </div>
         <div className="page-head-actions">
           <button className="btn btn-outline btn-sm" onClick={load}><Icon name="refresh" size={15} /> Refresh</button>
-          {canManage && <button className="btn btn-primary btn-sm" onClick={() => setNewOpen(true)}><Icon name="plus" size={15} /> New Contract</button>}
+          {activeTab === 'contracts' && canManage && <button className="btn btn-primary btn-sm" onClick={() => setNewOpen(true)}><Icon name="plus" size={15} /> New Contract</button>}
         </div>
       </div>
       {error && <Alert kind="error">{error}</Alert>}
       <Toast message={toast} onClose={() => setToast('')} />
+      <div className="tabs">
+        <button className={activeTab === 'contracts' ? 'active' : ''} onClick={() => navigate('/contracts')}>Contracts</button>
+        <button className={activeTab === 'agreements' ? 'active' : ''} onClick={() => navigate('/contracts/agreements')}>Service Agreements</button>
+        <button className={activeTab === 'sla-policies' ? 'active' : ''} onClick={() => navigate('/contracts/sla-policies')}>SLA Policies</button>
+        {['ORG_ADMIN','CONTRACT_MANAGER','SUPERVISOR','MAINTENANCE_MANAGER'].includes(role) && (
+          <button className={activeTab === 'sla-monitoring' ? 'active' : ''} onClick={() => navigate('/contracts/sla-monitoring')}>SLA Monitoring</button>
+        )}
+        <button className={activeTab === 'expiry' ? 'active' : ''} onClick={() => navigate('/contracts/expiry')}>Contract Expiry</button>
+      </div>
 
+      {activeTab === 'contracts' && (
+      <>
       <div className="stats-grid">
         <StatCard label="Total Contracts" value={counts.total ?? 0} sub={(counts.active ?? 0) + ' active · ' + (counts.terminated ?? 0) + ' terminated'} icon="contracts" tone="blue" />
         <StatCard label="Expiring Soon" value={counts.expiringSoon ?? 0} sub={(counts.expired ?? 0) + ' expired · ends within 30 days'} icon="clock" tone="amber" />
@@ -181,6 +228,12 @@ export default function Contracts() {
           </>
         )}
       </div>
+      </>
+      )}
+      {activeTab === 'agreements' && <ServiceAgreementsTab {...contractTabProps} />}
+      {activeTab === 'sla-policies' && <SlaPoliciesTab {...contractTabProps} />}
+      {activeTab === 'sla-monitoring' && <SlaMonitoringTab {...contractTabProps} />}
+      {activeTab === 'expiry' && <ContractExpiryTab {...contractTabProps} />}
 
       {newOpen && (
         <ContractFormModal
@@ -526,5 +579,156 @@ function ContractDetailModal({ id, canManage, assets, onClose, onUpdated, onNavi
         />
       )}
     </>
+  );
+}
+
+function ServiceAgreementsTab({ contracts, canManage, onDetail, onNewContract }: ContractTabProps) {
+  const filtered = useMemo(() => filterServiceAgreements(contracts), [contracts]);
+  return (
+    <div className="page" style={{ gap: 14 }}>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+        {canManage && <button className="btn btn-primary btn-sm" onClick={onNewContract}><Icon name="plus" size={15} /> New Contract</button>}
+      </div>
+      <div className="panel">
+        <div className="panel-head"><div><h3>Service Agreements</h3><p>Contracts of type SERVICE or WARRANTY</p></div></div>
+        {filtered.length === 0
+          ? <EmptyState title="No service agreements" text="No SERVICE or WARRANTY contracts on file." />
+          : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Code</th><th>Contract</th><th>Type</th><th className="hide-sm">Assets</th><th>End Date</th><th>Status</th><th className="hide-sm">SLA</th><th></th></tr></thead>
+                <tbody>
+                  {filtered.map((c) => (
+                    <tr key={c.id} className="row-click" onClick={() => onDetail(c.id)}>
+                      <td className="mono nowrap">{c.contractCode}</td>
+                      <td><strong>{c.title}</strong><div className="muted small">{c.vendorName || 'No vendor'}</div></td>
+                      <td>{titleCase(c.contractType)}</td>
+                      <td className="hide-sm">{c.assetCount}</td>
+                      <td><span className="nowrap">{formatDate(c.endDate)}</span></td>
+                      <td><Badge value={c.status} /></td>
+                      <td className="hide-sm">{c.stats?.compliancePct == null ? <span className="muted small">No closed jobs</span> : <strong className={c.stats.compliancePct >= 95 ? 'text-success' : 'text-warning'}>{c.stats.compliancePct}%</strong>}</td>
+                      <td><button className="btn btn-outline btn-xs" onClick={(e) => { e.stopPropagation(); onDetail(c.id); }}>Open</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        }
+      </div>
+    </div>
+  );
+}
+
+function SlaPoliciesTab({ contracts, canManage, onDetail }: ContractTabProps) {
+  const active = useMemo(() => filterActiveContracts(contracts), [contracts]);
+  return (
+    <div className="panel">
+      <div className="panel-head"><div><h3>SLA Policies</h3><p>Response and resolution hours by priority for active contracts</p></div></div>
+      {active.length === 0
+        ? <EmptyState title="No active contracts" text="No active or expiring contracts with SLA policies." />
+        : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Code</th><th>Title</th><th className="hide-sm">Vendor</th>{CONTRACT_PRIORITIES.map((p) => <th key={p}>{p.slice(0, 4)} R/H</th>)}{canManage && <th></th>}</tr></thead>
+              <tbody>
+                {active.map((c) => (
+                  <tr key={c.id}>
+                    <td className="mono">{c.contractCode}</td>
+                    <td><strong>{c.title}</strong></td>
+                    <td className="hide-sm">{c.vendorName || '—'}</td>
+                    {CONTRACT_PRIORITIES.map((p) => (
+                      <td key={p}>{c.sla?.[p] ? `${c.sla[p].responseHours}/${c.sla[p].resolutionHours}` : '—'}</td>
+                    ))}
+                    {canManage && <td><button className="btn btn-outline btn-xs" onClick={() => onDetail(c.id)}>Edit</button></td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+      }
+    </div>
+  );
+}
+
+function SlaMonitoringTab({ overview, navigate }: ContractTabProps) {
+  const sla = overview?.sla || {};
+  const breached = overview?.breachedWorkOrders || [];
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="stats-grid">
+        <div className="stat-card"><div className="stat-icon tone-green"><Icon name="check" size={22} /></div><div><div className="stat-label">SLA Compliance</div><div className="stat-value">{sla.compliancePct != null ? percent(sla.compliancePct) : 'N/A'}</div></div></div>
+        <div className="stat-card"><div className="stat-icon tone-blue"><Icon name="workorders" size={22} /></div><div><div className="stat-label">Open SLA Work Orders</div><div className="stat-value">{sla.open ?? 0}</div></div></div>
+        <div className="stat-card"><div className="stat-icon tone-red"><Icon name="alert" size={22} /></div><div><div className="stat-label">Breached Open</div><div className="stat-value">{sla.breachedOpen ?? 0}</div></div></div>
+        <div className="stat-card"><div className="stat-icon tone-amber"><Icon name="clock" size={22} /></div><div><div className="stat-label">Completed Under Contract</div><div className="stat-value">{sla.completed ?? 0}</div></div></div>
+      </div>
+      <div className="panel">
+        <div className="panel-head"><div><h3>Open SLA Breaches</h3><p>Work orders past their contractual deadline</p></div></div>
+        {breached.length === 0
+          ? <EmptyState title="No open SLA breaches" text="All open contract work orders are within their SLA deadline." />
+          : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>#</th><th>Issue</th><th>Contract</th><th className="hide-sm">Asset</th><th>Priority</th><th>Due</th></tr></thead>
+                <tbody>
+                  {breached.map((w: any) => (
+                    <tr key={w.id} className="row-click" onClick={() => navigate('/work-orders?open=' + w.id)}>
+                      <td className="mono">{w.code}</td>
+                      <td><strong>{w.title}</strong></td>
+                      <td className="mono small">{w.contractCode}</td>
+                      <td className="hide-sm">{w.assetName || '—'}</td>
+                      <td><Badge value={w.priority} /></td>
+                      <td className="text-danger">{formatDateTime(w.dueAt)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        }
+      </div>
+    </div>
+  );
+}
+
+export function expiryDisplay(daysToExpiry: number) {
+  if (daysToExpiry < 0) return <span className="text-danger">{Math.abs(daysToExpiry)} days overdue</span>;
+  if (daysToExpiry <= 30) return <span className="text-warning">{daysToExpiry} days</span>;
+  return <span>{daysToExpiry} days</span>;
+}
+
+function ContractExpiryTab({ contracts, onDetail }: ContractTabProps) {
+  const sorted = useMemo(
+    () => sortContractsByEndDate(filterExpiringContracts(contracts)),
+    [contracts]
+  );
+  return (
+    <div className="panel">
+      <div className="panel-head"><div><h3>Contract Expiry</h3><p>Active, expiring and expired contracts sorted by end date</p></div></div>
+      {sorted.length === 0
+        ? <EmptyState title="No expiring contracts" text="No active, expiring, or expired contracts found." />
+        : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Code</th><th>Contract</th><th className="hide-sm">Vendor</th><th>End Date</th><th>Expires In</th><th>Status</th><th></th></tr></thead>
+              <tbody>
+                {sorted.map((c) => (
+                  <tr key={c.id}>
+                    <td className="mono">{c.contractCode}</td>
+                    <td><strong>{c.title}</strong></td>
+                    <td className="hide-sm">{c.vendorName || '—'}</td>
+                    <td>{formatDate(c.endDate)}</td>
+                    <td>{expiryDisplay(c.daysToExpiry)}</td>
+                    <td><Badge value={c.status} /></td>
+                    <td><button className="btn btn-outline btn-xs" onClick={() => onDetail(c.id)}>View Contract</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+      }
+    </div>
   );
 }

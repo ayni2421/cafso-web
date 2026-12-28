@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { Alert, Badge, EmptyState, Loading, Modal, StatCard, Toast } from '../components/ui';
@@ -7,8 +8,51 @@ import { formatDateTime, titleCase } from '../lib/format';
 
 const UNITS = ['PCS', 'KIT', 'BOX', 'CAN', 'LITER', 'METER', 'SET'];
 
-export default function Inventory() {
+// ======= Pure derivation helpers (module-level so property tests can import them directly) =======
+
+/** Sort a list of inventory items ascending by SKU. Returns a new array. */
+export function sortItemsBySku(items: any[]): any[] {
+  return [...items].sort((a, b) => String(a.sku).localeCompare(String(b.sku)));
+}
+
+/** Case-insensitive search filter against item SKU and name. Empty query keeps all items. */
+export function filterItemsByQuery(items: any[], query: string): any[] {
+  const q = (query || '').trim().toLowerCase();
+  if (!q) return [...items];
+  return items.filter((i) =>
+    String(i.sku || '').toLowerCase().includes(q) || String(i.name || '').toLowerCase().includes(q)
+  );
+}
+
+/** Sort requisitions by createdAt descending (most recent first). Returns a new array. */
+export function sortReqsByDateDesc(reqs: any[]): any[] {
+  return [...reqs].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+
+/** Items with reserved stock committed to work orders. */
+export function filterReservedItems(items: any[]): any[] {
+  return items.filter((i) => Number(i.reserved) > 0);
+}
+
+/** Items at or below reorder level (LOW) or fully depleted (OUT). */
+export function filterLowStockItems(items: any[]): any[] {
+  return items.filter((i) => i.state === 'LOW' || i.state === 'OUT');
+}
+
+interface InventoryTabProps {
+  items: any[];
+  reqs: any[];
+  canManage: boolean;
+  onToast: (msg: string) => void;
+  onItemsChange: (items: any[]) => void;
+  onReqsChange: (reqs: any[]) => void;
+  onReorderItem: (item: any) => void;
+  onAddItem: () => void;
+}
+
+export default function Inventory({ initialTab }: { initialTab?: string } = {}) {
   const { role } = useAuth();
+  const navigate = useNavigate();
   const canManage = ['ORG_ADMIN', 'INVENTORY_MANAGER'].includes(role);
   const [items, setItems] = useState<any[]>([]);
   const [reqs, setReqs] = useState<any[]>([]);
@@ -18,6 +62,16 @@ export default function Inventory() {
   const [addOpen, setAddOpen] = useState(false);
   const [reorderItem, setReorderItem] = useState<any | null>(null);
   const [busy, setBusy] = useState('');
+
+  const activeTab = initialTab || 'overview';
+  const tabProps: InventoryTabProps = {
+    items, reqs, canManage,
+    onToast: setToast,
+    onItemsChange: setItems,
+    onReqsChange: setReqs,
+    onReorderItem: (item) => setReorderItem(item),
+    onAddItem: () => setAddOpen(true),
+  };
 
   async function load() {
     setLoading(true); setError('');
@@ -53,12 +107,23 @@ export default function Inventory() {
         <div><h1>Inventory &amp; Procurement</h1><p>Spare parts stock, reorder alerts and purchase requisitions.</p></div>
         <div className="page-head-actions">
           <button className="btn btn-outline btn-sm" onClick={load}><Icon name="refresh" size={15} /> Refresh</button>
-          {canManage && <button className="btn btn-primary btn-sm" onClick={() => setAddOpen(true)}><Icon name="plus" size={15} /> Add Item</button>}
+          {activeTab === 'overview' && canManage && <button className="btn btn-primary btn-sm" onClick={() => setAddOpen(true)}><Icon name="plus" size={15} /> Add Item</button>}
         </div>
       </div>
       {error && <Alert kind="error">{error}</Alert>}
       <Toast message={toast} onClose={() => setToast('')} />
 
+      <div className="tabs">
+        <button className={activeTab === 'overview' ? 'active' : ''} onClick={() => navigate('/inventory')}>Overview</button>
+        <button className={activeTab === 'items' ? 'active' : ''} onClick={() => navigate('/inventory/items')}>Stock Items</button>
+        <button className={activeTab === 'warehouses' ? 'active' : ''} onClick={() => navigate('/inventory/warehouses')}>Warehouses</button>
+        <button className={activeTab === 'movements' ? 'active' : ''} onClick={() => navigate('/inventory/movements')}>Stock Movements</button>
+        <button className={activeTab === 'reservations' ? 'active' : ''} onClick={() => navigate('/inventory/reservations')}>Reservations</button>
+        <button className={activeTab === 'alerts' ? 'active' : ''} onClick={() => navigate('/inventory/alerts')}>Low Stock &amp; Alerts</button>
+      </div>
+
+      {activeTab === 'overview' && (
+      <>
       <div className="stats-grid">
         <StatCard label="Total SKUs" value={items.length} sub="Catalog items" icon="inventory" tone="blue" />
         <StatCard label="Low Stock" value={low} sub="At or below reorder level" icon="alert" tone="amber" />
@@ -122,8 +187,16 @@ export default function Inventory() {
           </div>
         )}
       </section>
+      </>
+      )}
 
-      {addOpen && <AddItemModal onClose={() => setAddOpen(false)} onSaved={(item) => { setItems((list) => [...list, item].sort((a, b) => a.sku.localeCompare(b.sku))); setAddOpen(false); setToast('Item ' + item.sku + ' added.'); }} />}
+      {activeTab === 'items' && <StockItemsTab {...tabProps} />}
+      {activeTab === 'movements' && <StockMovementsTab {...tabProps} />}
+      {activeTab === 'reservations' && <StockReservationsTab {...tabProps} />}
+      {activeTab === 'alerts' && <LowStockAlertsTab {...tabProps} />}
+      {activeTab === 'warehouses' && <WarehousesTab {...tabProps} />}
+
+      {addOpen && <AddItemModal onClose={() => setAddOpen(false)} onSaved={(item) => { setItems((list) => sortItemsBySku([...list, item])); setAddOpen(false); setToast('Item ' + item.sku + ' added.'); }} />}
       {reorderItem && <ReorderModal item={reorderItem} onClose={() => setReorderItem(null)} onSaved={(req) => { setReqs((list) => [req, ...list]); setReorderItem(null); setToast('Requisition created for ' + req.quantity + ' ' + req.itemUnit + ' of ' + req.itemSku + '.'); }} />}
     </div>
   );
@@ -183,5 +256,203 @@ function ReorderModal({ item, onClose, onSaved }: { item: any; onClose: () => vo
         <label className="field"><span>Notes</span><input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Monthly stock order" /></label>
       </form>
     </Modal>
+  );
+}
+
+// ======= StockItemsTab =======
+function StockItemsTab({ items, canManage, onItemsChange, onAddItem }: InventoryTabProps) {
+  const [search, setSearch] = useState('');
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState({ name: '', unit: 'PCS', onHand: '0', reserved: '0', reorderLevel: '0' });
+  const [editError, setEditError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const filtered = useMemo(() => sortItemsBySku(filterItemsByQuery(items, search)), [items, search]);
+
+  function startEdit(item: any) {
+    setEditId(item.id);
+    setEditForm({ name: item.name, unit: item.unit, onHand: String(item.onHand), reserved: String(item.reserved), reorderLevel: String(item.reorderLevel) });
+    setEditError('');
+  }
+
+  async function saveEdit() {
+    if (!editId) return;
+    setSaving(true); setEditError('');
+    try {
+      const res = await api('/api/v1/inventory/' + editId, { method: 'PATCH', body: {
+        name: editForm.name, unit: editForm.unit,
+        onHand: Number(editForm.onHand), reserved: Number(editForm.reserved), reorderLevel: Number(editForm.reorderLevel),
+      } });
+      onItemsChange(sortItemsBySku(items.map(i => i.id === editId ? res.data : i)));
+      setEditId(null);
+    } catch (err: any) { setEditError(err.message); }
+    setSaving(false);
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="toolbar">
+        <div className="toolbar-search"><Icon name="search" size={16} /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search SKU or name..." /></div>
+        <span className="toolbar-count">{filtered.length} item{filtered.length === 1 ? '' : 's'}</span>
+        {canManage && <button className="btn btn-primary btn-sm" onClick={onAddItem}><Icon name="plus" size={15} /> Add Item</button>}
+      </div>
+      <div className="panel">
+        <div className="panel-head"><div><h3>Stock Items Catalog</h3><p>All inventory items with edit capability</p></div></div>
+        {filtered.length === 0 ? <EmptyState title="No items" text={items.length === 0 ? 'Add your first inventory item to begin tracking stock.' : 'Try another search.'} /> : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>SKU</th><th>Name</th><th>Unit</th><th>On Hand</th><th>Reserved</th><th>Available</th><th>Reorder At</th><th>Status</th><th></th></tr></thead>
+              <tbody>
+                {filtered.map(i => (
+                  <React.Fragment key={i.id}>
+                    {editId === i.id ? (
+                      <tr>
+                        <td className="mono">{i.sku}</td>
+                        <td colSpan={8}>
+                          {editError && <Alert kind="error">{editError}</Alert>}
+                          <div className="inline-form" style={{ padding: '6px 0' }}>
+                            <label className="field"><span>Name</span><input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} /></label>
+                            <label className="field"><span>Unit</span><select value={editForm.unit} onChange={e => setEditForm({ ...editForm, unit: e.target.value })}>{UNITS.map(u => <option key={u}>{u}</option>)}</select></label>
+                            <label className="field"><span>On Hand</span><input type="number" min={0} value={editForm.onHand} onChange={e => setEditForm({ ...editForm, onHand: e.target.value })} /></label>
+                            <label className="field"><span>Reserved</span><input type="number" min={0} value={editForm.reserved} onChange={e => setEditForm({ ...editForm, reserved: e.target.value })} /></label>
+                            <label className="field"><span>Reorder Level</span><input type="number" min={0} value={editForm.reorderLevel} onChange={e => setEditForm({ ...editForm, reorderLevel: e.target.value })} /></label>
+                            <button className="btn btn-primary btn-sm" disabled={saving} onClick={saveEdit}>{saving ? 'Saving...' : 'Save'}</button>
+                            <button className="btn btn-outline btn-sm" onClick={() => setEditId(null)}>Cancel</button>
+                          </div>
+                        </td>
+                      </tr>
+                    ) : (
+                      <tr>
+                        <td className="mono">{i.sku}</td>
+                        <td><strong>{i.name}</strong></td>
+                        <td>{i.unit}</td>
+                        <td>{i.onHand}</td>
+                        <td>{i.reserved}</td>
+                        <td><strong className={i.available <= 0 ? 'text-danger' : i.available <= i.reorderLevel ? 'text-warning' : 'text-success'}>{i.available}</strong></td>
+                        <td>{i.reorderLevel}</td>
+                        <td><Badge value={i.state} /></td>
+                        <td>{canManage && <button className="btn btn-outline btn-xs" onClick={() => startEdit(i)}>Edit</button>}</td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ======= StockMovementsTab =======
+function StockMovementsTab({ reqs }: InventoryTabProps) {
+  const sorted = useMemo(() => sortReqsByDateDesc(reqs), [reqs]);
+  return (
+    <div className="panel">
+      <div className="panel-head"><div><h3>Stock Movements</h3><p>Requisition history showing all stock requests and their outcomes</p></div></div>
+      {sorted.length === 0 ? <EmptyState title="No movement history" text="No requisitions have been recorded yet." /> : (
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th className="hide-sm">Date</th><th>SKU</th><th>Item</th><th>Qty</th><th className="hide-sm">Unit</th><th>Status</th><th className="hide-sm">Requested By</th></tr></thead>
+            <tbody>
+              {sorted.map(r => (
+                <tr key={r.id}>
+                  <td className="hide-sm small">{formatDateTime(r.createdAt)}</td>
+                  <td className="mono">{r.itemSku}</td>
+                  <td><strong>{r.itemName}</strong></td>
+                  <td>{r.quantity}</td>
+                  <td className="hide-sm">{r.itemUnit}</td>
+                  <td><Badge value={r.status} /></td>
+                  <td className="hide-sm">{r.requestedBy || '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ======= StockReservationsTab =======
+function StockReservationsTab({ items }: InventoryTabProps) {
+  const reserved = useMemo(() => filterReservedItems(items), [items]);
+  return (
+    <div className="panel">
+      <div className="panel-head"><div><h3>Stock Reservations</h3><p>Items with stock committed to work orders</p></div></div>
+      {reserved.length === 0 ? <EmptyState title="No reservations" text="No items currently have reserved stock." /> : (
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>SKU</th><th>Item Name</th><th>On Hand</th><th>Reserved</th><th>Available</th></tr></thead>
+            <tbody>
+              {reserved.map(i => (
+                <tr key={i.id}>
+                  <td className="mono">{i.sku}</td>
+                  <td><strong>{i.name}</strong></td>
+                  <td>{i.onHand}</td>
+                  <td className="text-warning">{i.reserved}</td>
+                  <td>{i.available}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ======= LowStockAlertsTab =======
+function LowStockAlertsTab({ items, canManage, onReorderItem, onToast, onReqsChange, reqs }: InventoryTabProps) {
+  const alerts = useMemo(() => filterLowStockItems(items), [items]);
+  const [localReorder, setLocalReorder] = useState<any | null>(null);
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="panel">
+        <div className="panel-head"><div><h3>Low Stock &amp; Reorder Alerts</h3><p>Items at or below reorder level requiring attention</p></div></div>
+        {alerts.length === 0 ? <EmptyState title="All stock levels are acceptable" text="No items are low or out of stock." /> : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>SKU</th><th>Item Name</th><th>On Hand</th><th>Available</th><th>Reorder Level</th><th>Status</th><th></th></tr></thead>
+              <tbody>
+                {alerts.map(i => (
+                  <tr key={i.id} className={i.state === 'OUT' ? 'text-danger' : ''}>
+                    <td className="mono">{i.sku}</td>
+                    <td><strong>{i.name}</strong></td>
+                    <td>{i.onHand}</td>
+                    <td className={i.available <= 0 ? 'text-danger' : 'text-warning'}>{i.available}</td>
+                    <td>{i.reorderLevel}</td>
+                    <td><Badge value={i.state} /></td>
+                    <td>{canManage && <button className="btn btn-primary btn-xs" onClick={() => setLocalReorder(i)}>Reorder</button>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+      {localReorder && (
+        <ReorderModal
+          item={localReorder}
+          onClose={() => setLocalReorder(null)}
+          onSaved={(req) => { onReqsChange([req, ...reqs]); setLocalReorder(null); onToast('Requisition created for ' + req.quantity + ' ' + req.itemUnit + ' of ' + req.itemSku + '.'); }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ======= WarehousesTab =======
+function WarehousesTab(_props: InventoryTabProps) {
+  return (
+    <div className="panel">
+      <div className="panel-head"><div><h3>Warehouses</h3><p>Warehouse-level stock tracking</p></div></div>
+      <EmptyState
+        title="Warehouse tracking is not yet configured"
+        text="Dedicated warehouse records are planned for a future release. Stock quantities are currently tracked per item across the whole organization. Use the Stock Items tab to manage quantities."
+      />
+    </div>
   );
 }

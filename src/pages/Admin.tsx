@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { Alert, Badge, EmptyState, Loading, Toast } from '../components/ui';
@@ -7,11 +8,21 @@ import { formatDate, formatDateTime, roleLabel, titleCase } from '../lib/format'
 
 const ROLES = ['ORG_ADMIN', 'ASSET_MANAGER', 'MAINTENANCE_MANAGER', 'DISPATCHER', 'TECHNICIAN', 'INVENTORY_MANAGER', 'SUPERVISOR', 'REQUESTER'];
 const INVITABLE = ROLES.filter((r) => r !== 'ORG_ADMIN');
-type Tab = 'members' | 'invitations' | 'audit' | 'organization';
+type Tab = 'members' | 'invitations' | 'roles' | 'departments' | 'audit' | 'organization' | 'locations' | 'integrations';
+const ADMIN_INITIAL_TAB: Record<string, Tab> = {
+  users: 'members',
+  roles: 'roles',
+  departments: 'departments',
+  settings: 'organization',
+  locations: 'locations',
+  audit: 'audit',
+  integrations: 'integrations',
+};
 
-export default function Admin() {
+export default function Admin({ initialTab }: { initialTab?: string } = {}) {
   const { user, activeOrgId, organization, refreshUser, reloadOrganization } = useAuth();
-  const [tab, setTab] = useState<Tab>('members');
+  const navigate = useNavigate();
+  const [tab, setTab] = useState<Tab>(() => (initialTab && ADMIN_INITIAL_TAB[initialTab]) || 'members');
   const [members, setMembers] = useState<any[]>([]);
   const [invitations, setInvitations] = useState<any[]>([]);
   const [logs, setLogs] = useState<any[]>([]);
@@ -30,6 +41,11 @@ export default function Admin() {
     setLoading(false);
   }
   useEffect(() => { load(); }, [activeOrgId]);
+
+  // The sidebar can change the Admin sub-route without a full page load.
+  useEffect(() => {
+    setTab((initialTab && ADMIN_INITIAL_TAB[initialTab]) || 'members');
+  }, [initialTab]);
 
   async function changeRole(member: any, role: string) {
     setBusy('member:' + member.id); setError('');
@@ -65,10 +81,14 @@ export default function Admin() {
   }
 
   const tabs: { key: Tab; label: string; icon: string }[] = [
-    { key: 'members', label: 'Members', icon: 'users' },
+    { key: 'members', label: 'Users & Employees', icon: 'users' },
     { key: 'invitations', label: 'Invitations', icon: 'file' },
+    { key: 'roles', label: 'Roles & Permissions', icon: 'shield' },
+    { key: 'departments', label: 'Departments & Teams', icon: 'users' },
+    { key: 'organization', label: 'Company Settings', icon: 'building' },
+    { key: 'locations', label: 'Locations & Branches', icon: 'building' },
     { key: 'audit', label: 'Audit Logs', icon: 'shield' },
-    { key: 'organization', label: 'Organization', icon: 'building' },
+    { key: 'integrations', label: 'Integrations', icon: 'settings' },
   ];
 
   return (
@@ -143,6 +163,19 @@ export default function Admin() {
       {tab === 'organization' && (
         <OrganizationTab key={organization?.id || 'org'} organization={organization} activeOrgId={activeOrgId} onSaved={async () => { await reloadOrganization(); await refreshUser(); setToast('Organization settings saved.'); }} />
       )}
+
+      {tab === 'roles' && <RolesTab />}
+      {tab === 'departments' && (
+        <div className="panel">
+          <EmptyState
+            title="Departments & Teams"
+            text="Departments and team groupings are planned for a future release. Use Roles to control access for now."
+            action={<button className="btn btn-outline btn-sm" onClick={() => setTab('members')}>Go to Users &amp; Employees</button>}
+          />
+        </div>
+      )}
+      {tab === 'locations' && <LocationsTab onNavigate={navigate} />}
+      {tab === 'integrations' && <IntegrationsTab />}
     </div>
   );
 }
@@ -260,6 +293,100 @@ function OrganizationTab({ organization, activeOrgId, onSaved }: { organization:
         <label className="field"><span>Business registration number</span><input value={form.businessRegNumber} onChange={(e) => set('businessRegNumber', e.target.value)} /></label>
         <div><button className="btn btn-primary" type="submit" disabled={busy}>{busy ? 'Saving...' : 'Save Settings'}</button></div>
       </form>
+    </div>
+  );
+}
+function RolesTab() {
+  const ROLE_REFERENCE = [
+    { key: 'ORG_ADMIN', label: 'Organization Admin', description: 'Full access to all modules and settings.' },
+    { key: 'ASSET_MANAGER', label: 'Asset Manager', description: 'Manage assets, categories, locations and lifecycle.' },
+    { key: 'MAINTENANCE_MANAGER', label: 'Maintenance Manager', description: 'Manage maintenance plans, work orders and dispatch.' },
+    { key: 'DISPATCHER', label: 'Dispatcher', description: 'Assign and dispatch work orders to technicians.' },
+    { key: 'TECHNICIAN', label: 'Technician', description: 'Execute assigned work orders in the field.' },
+    { key: 'INVENTORY_MANAGER', label: 'Inventory Manager', description: 'Manage stock items, requisitions and reorder.' },
+    { key: 'CONTRACT_MANAGER', label: 'Contract Manager', description: 'Manage service contracts and SLA policies.' },
+    { key: 'SUPERVISOR', label: 'Supervisor', description: 'View all operations and approve completed work.' },
+    { key: 'REQUESTER', label: 'Requester', description: 'Submit maintenance and fault requests.' },
+    { key: 'PLATFORM_ADMIN', label: 'Platform Admin', description: 'Manage organizations and platform-level settings.' },
+  ];
+  return (
+    <div className="panel">
+      <div className="panel-head"><div><h3>Roles &amp; Permissions</h3><p>System-defined roles and their access levels. Roles cannot be customised.</p></div></div>
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>Role Key</th><th>Label</th><th>Access Description</th></tr></thead>
+          <tbody>
+            {ROLE_REFERENCE.map(r => (
+              <tr key={r.key}>
+                <td><span className="mono small">{r.key}</span></td>
+                <td><strong>{r.label}</strong></td>
+                <td>{r.description}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function LocationsTab({ onNavigate }: { onNavigate: (to: string) => void }) {
+  const [assets, setAssets] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [locError, setLocError] = useState('');
+
+  useEffect(() => {
+    setLoading(true); setLocError('');
+    api('/api/v1/assets')
+      .then(res => { setAssets(res.data); setLoading(false); })
+      .catch((err: any) => { setLocError(err.message); setLoading(false); });
+  }, []);
+
+  const locations = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const a of assets) {
+      if (!a.location) continue;
+      map[a.location] = (map[a.location] || 0) + 1;
+    }
+    return Object.entries(map).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+  }, [assets]);
+
+  if (loading) return <Loading />;
+  if (locError) return <Alert kind="error">{locError}</Alert>;
+  return (
+    <div className="panel">
+      <div className="panel-head"><div><h3>Locations &amp; Branches</h3><p>Unique locations derived from the asset register.</p></div></div>
+      {locations.length === 0
+        ? <EmptyState title="No locations assigned" text="Assign locations to assets to see them here." action={<button className="btn btn-outline btn-sm" onClick={() => onNavigate('/assets')}>Go to Assets</button>} />
+        : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Location</th><th>Assets</th><th></th></tr></thead>
+              <tbody>
+                {locations.map(l => (
+                  <tr key={l.name}>
+                    <td><strong>{l.name}</strong></td>
+                    <td>{l.count}</td>
+                    <td><button className="btn btn-outline btn-xs" onClick={() => onNavigate('/assets?location=' + encodeURIComponent(l.name))}>Filter Assets</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+      }
+    </div>
+  );
+}
+
+function IntegrationsTab() {
+  return (
+    <div className="panel">
+      <div className="panel-head"><div><h3>Integrations</h3><p>Connect CAFSO to external systems.</p></div></div>
+      <div className="sub-card">
+        <h4>API Access</h4>
+        <p className="muted small">REST API key management is not yet configurable from the UI. Full API access, webhook support, and integration connectors are planned for a future release. Contact your platform administrator for early access.</p>
+      </div>
     </div>
   );
 }

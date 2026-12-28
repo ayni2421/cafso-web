@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, downloadCsv, fetchBlobUrl, readFileAsDataUrl } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { Alert, Badge, EmptyState, Loading, Modal, StatCard, Toast } from '../components/ui';
@@ -8,6 +8,18 @@ import { formatDate, formatDateTime, titleCase } from '../lib/format';
 
 const STATUSES = ['REPORTED', 'ASSIGNED', 'ACCEPTED', 'IN_PROGRESS', 'SUBMITTED', 'RETURNED', 'COMPLETED'];
 const PRIORITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
+
+interface WOTabProps {
+  orders: any[];
+  assets: any[];
+  members: any[];
+  role: string;
+  userId: string;
+  activeOrgId: string;
+  onToast: (msg: string) => void;
+  onOrdersChange: (orders: any[]) => void;
+  onLoad: () => void;
+}
 
 function EvidenceImage({ woId }: { woId: string }) {
   const [url, setUrl] = useState('');
@@ -25,9 +37,10 @@ function EvidenceImage({ woId }: { woId: string }) {
   return <img className="evidence-img" src={url} alt="Work evidence" />;
 }
 
-export default function WorkOrders() {
+export default function WorkOrders({ initialTab }: { initialTab?: string } = {}) {
   const { user, role, activeOrgId } = useAuth();
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   const [orders, setOrders] = useState<any[]>([]);
   const [assets, setAssets] = useState<any[]>([]);
   const [members, setMembers] = useState<any[]>([]);
@@ -40,6 +53,18 @@ export default function WorkOrders() {
   const [newOpen, setNewOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
+  const activeTab = initialTab || 'work-orders';
+  const tabProps: WOTabProps = {
+    orders,
+    assets,
+    members,
+    role,
+    userId: user?.id || '',
+    activeOrgId: activeOrgId || '',
+    onToast: setToast,
+    onOrdersChange: setOrders,
+    onLoad: load,
+  };
   const heading = role === 'TECHNICIAN' ? 'My Jobs' : role === 'REQUESTER' ? 'My Service Requests' : 'Work Orders';
   const sub = role === 'TECHNICIAN' ? 'Assigned field jobs. Accept, execute and submit work with evidence.'
     : role === 'REQUESTER' ? 'Report equipment faults and track repair progress.'
@@ -94,13 +119,27 @@ export default function WorkOrders() {
         <div><h1>{heading}</h1><p>{sub}</p></div>
         <div className="page-head-actions">
           <button className="btn btn-outline btn-sm" onClick={load}><Icon name="refresh" size={15} /> Refresh</button>
-          <button className="btn btn-outline btn-sm hide-sm" onClick={exportCsv}><Icon name="download" size={15} /> Export CSV</button>
-          <button className="btn btn-teal btn-sm" onClick={() => setNewOpen(true)}><Icon name="plus" size={15} /> Report Fault</button>
+          {activeTab === 'work-orders' && <button className="btn btn-outline btn-sm hide-sm" onClick={exportCsv}><Icon name="download" size={15} /> Export CSV</button>}
+          {activeTab === 'work-orders' && <button className="btn btn-teal btn-sm" onClick={() => setNewOpen(true)}><Icon name="plus" size={15} /> Report Fault</button>}
         </div>
       </div>
       {error && <Alert kind="error">{error}</Alert>}
       <Toast message={toast} onClose={() => setToast('')} />
+      {role !== 'TECHNICIAN' && (
+      <div className="tabs">
+        <button className={activeTab === 'work-orders' ? 'active' : ''} onClick={() => navigate('/work-orders')}>Work Orders</button>
+        <button className={activeTab === 'maintenance-requests' ? 'active' : ''} onClick={() => navigate('/maintenance-requests')}>Maintenance Requests</button>
+        {['ORG_ADMIN','DISPATCHER','MAINTENANCE_MANAGER','SUPERVISOR'].includes(role) && (
+          <button className={activeTab === 'dispatch' ? 'active' : ''} onClick={() => navigate('/dispatch')}>Dispatch</button>
+        )}
+        <button className={activeTab === 'field-activities' ? 'active' : ''} onClick={() => navigate('/field-activities')}>Field Activities</button>
+        <button className={activeTab === 'calendar' ? 'active' : ''} onClick={() => navigate('/work-orders/calendar')}>Calendar</button>
+        <button className={activeTab === 'history' ? 'active' : ''} onClick={() => navigate('/work-orders/history')}>History</button>
+      </div>
+      )}
 
+      {activeTab === 'work-orders' && (
+      <>
       <div className="stats-grid">
         <StatCard label="Total Work Orders" value={orders.length} sub="Visible to your role" icon="workorders" tone="blue" />
         <StatCard label="Open" value={openCount} sub="Not yet completed" icon="clock" tone="amber" />
@@ -158,6 +197,493 @@ export default function WorkOrders() {
           onUpdated={updateOrder}
         />
       )}
+      </>
+      )}
+
+      {activeTab === 'maintenance-requests' && <MaintenanceRequestsTab {...tabProps} />}
+      {activeTab === 'dispatch' && <DispatchTab {...tabProps} />}
+      {activeTab === 'field-activities' && <FieldActivitiesTab {...tabProps} />}
+      {activeTab === 'calendar' && <WorkOrderCalendarTab {...tabProps} />}
+      {activeTab === 'history' && <WorkOrderHistoryTab {...tabProps} />}
+    </div>
+  );
+}
+
+function MaintenanceRequestsTab({ orders, assets, role, userId, onToast, onOrdersChange }: WOTabProps) {
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [newOpen, setNewOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const isManager = ['ORG_ADMIN', 'MAINTENANCE_MANAGER', 'ASSET_MANAGER'].includes(role);
+  const visible = useMemo(() =>
+    orders.filter(o => isManager ? true : o.reportedByUserId === userId),
+    [orders, isManager, userId]
+  );
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return visible.filter(o =>
+      (!q || [o.code, o.title, o.assetName, o.reportedBy].some(v => String(v || '').toLowerCase().includes(q))) &&
+      (!statusFilter || o.status === statusFilter)
+    );
+  }, [visible, search, statusFilter]);
+
+  return (
+    <div className="page" style={{ gap: 14 }}>
+      <div className="toolbar">
+        <div className="toolbar-search">
+          <Icon name="search" size={16} />
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search requests..." />
+        </div>
+        <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} aria-label="Filter by status">
+          <option value="">All statuses</option>
+          {STATUSES.map(s => <option key={s} value={s}>{titleCase(s)}</option>)}
+        </select>
+        <span className="toolbar-count">{filtered.length} result{filtered.length === 1 ? '' : 's'}</span>
+        <button className="btn btn-teal btn-sm" onClick={() => setNewOpen(true)}>
+          <Icon name="plus" size={15} /> New Maintenance Request
+        </button>
+      </div>
+      <div className="panel">
+        {filtered.length === 0
+          ? <EmptyState title="No maintenance requests" text={visible.length === 0 ? 'No requests found.' : 'Try another search or filter.'} />
+          : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>#</th><th>Issue</th><th className="hide-sm">Asset</th><th className="hide-sm">Priority</th><th>Status</th><th className="hide-sm">Technician</th><th className="hide-sm">Due</th><th></th></tr>
+                </thead>
+                <tbody>
+                  {filtered.map(o => (
+                    <tr key={o.id} className="row-click" onClick={() => setSelectedId(o.id)}>
+                      <td className="mono nowrap">{o.code}</td>
+                      <td><strong>{o.title}</strong><div className="muted small">{'Reported by ' + (o.reportedBy || '—')}</div></td>
+                      <td className="hide-sm">{o.assetName || '—'}</td>
+                      <td className="hide-sm"><Badge value={o.priority} /></td>
+                      <td><Badge value={o.status} /></td>
+                      <td className="hide-sm">{o.assignedTechnician || '—'}</td>
+                      <td className="hide-sm">{o.dueAt ? formatDate(o.dueAt) : '—'}</td>
+                      <td><button className="btn btn-outline btn-xs" onClick={e => { e.stopPropagation(); setSelectedId(o.id); }}>Open</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        }
+      </div>
+      {newOpen && (
+        <NewMaintenanceRequestModal
+          assets={assets}
+          onClose={() => setNewOpen(false)}
+          onCreated={wo => { onOrdersChange([wo, ...orders]); setNewOpen(false); onToast('Maintenance request ' + wo.code + ' submitted.'); }}
+        />
+      )}
+      {selectedId && (
+        <WorkOrderDetailModal
+          id={selectedId}
+          role={role}
+          userId={userId}
+          technicians={[]}
+          onClose={() => setSelectedId(null)}
+          onUpdated={(updated, msg) => { onOrdersChange(orders.map(o => o.id === updated.id ? updated : o)); onToast(msg); }}
+        />
+      )}
+    </div>
+  );
+}
+
+function NewMaintenanceRequestModal({ assets, onClose, onCreated }: { assets: any[]; onClose: () => void; onCreated: (wo: any) => void }) {
+  const [form, setForm] = useState({ assetId: '', title: '', description: '', priority: 'MEDIUM' });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k: string, v: string) => setForm(f => ({ ...f, [k]: v }));
+  async function submit(e: React.FormEvent) {
+    e.preventDefault(); setError('');
+    if (form.title.trim().length < 2) { setError('Title is required (at least 2 characters).'); return; }
+    if (form.description.trim().length < 4) { setError('Describe the issue in a few words.'); return; }
+    setBusy(true);
+    try {
+      const res = await api('/api/v1/work-orders', { method: 'POST', body: { ...form, assetId: form.assetId || undefined } });
+      onCreated(res.data);
+    } catch (err: any) { setError(err.message); }
+    setBusy(false);
+  }
+  return (
+    <Modal title="New Maintenance Request" subtitle="Submit a maintenance request to your operations team." onClose={onClose}
+      footer={<><button className="btn btn-outline" onClick={onClose}>Cancel</button><button className="btn btn-teal" form="maint-req-form" type="submit" disabled={busy}>{busy ? 'Submitting...' : 'Submit Request'}</button></>}>
+      {error && <Alert kind="error">{error}</Alert>}
+      <form id="maint-req-form" className="form-stack" onSubmit={submit}>
+        <label className="field"><span>Asset / equipment</span>
+          <select value={form.assetId} onChange={e => set('assetId', e.target.value)}>
+            <option value="">Not specified</option>
+            {assets.map(a => <option key={a.id} value={a.id}>{a.assetCode} — {a.name}</option>)}
+          </select>
+        </label>
+        <label className="field"><span>Issue title <span className="req">*</span></span>
+          <input value={form.title} onChange={e => set('title', e.target.value)} placeholder="e.g. HVAC unit not cooling" required minLength={2} maxLength={120} />
+        </label>
+        <label className="field"><span>Description <span className="req">*</span></span>
+          <textarea rows={4} value={form.description} onChange={e => set('description', e.target.value)} placeholder="Describe the issue, symptoms and when it started..." required />
+        </label>
+        <label className="field"><span>Priority</span>
+          <select value={form.priority} onChange={e => set('priority', e.target.value)}>
+            <option value="LOW">LOW — Minor issue, no operational impact</option>
+            <option value="MEDIUM">MEDIUM — Reduced performance</option>
+            <option value="HIGH">HIGH — Significant operational impact</option>
+            <option value="CRITICAL">CRITICAL — Complete failure or safety risk</option>
+          </select>
+        </label>
+      </form>
+    </Modal>
+  );
+}
+
+function DispatchTab({ orders, members, role, onToast, onOrdersChange }: WOTabProps) {
+  const [assigning, setAssigning] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState('');
+
+  const unassigned = useMemo(() => orders.filter(o => o.status === 'REPORTED'), [orders]);
+  const technicians = useMemo(() => members.filter(m => m.role === 'TECHNICIAN' && m.status === 'ACTIVE'), [members]);
+  const workload = useMemo(() => {
+    return technicians.map(t => ({
+      ...t,
+      open: orders.filter(o => o.assignedTechnicianId === t.id && o.status !== 'COMPLETED').length,
+    }));
+  }, [technicians, orders]);
+
+  async function assign(orderId: string) {
+    const techId = assigning[orderId];
+    if (!techId) return;
+    setBusy(orderId); setError('');
+    try {
+      await api('/api/v1/work-orders/' + orderId + '/assign', { method: 'POST', body: { technicianUserId: techId } });
+      onOrdersChange(orders.map(o => o.id === orderId ? { ...o, status: 'ASSIGNED', assignedTechnicianId: techId } : o));
+      onToast('Work order assigned successfully.');
+    } catch (err: any) { setError(err.message); }
+    setBusy(null);
+  }
+
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: '1fr 280px', gap: 14, alignItems: 'start' }}>
+      <div className="panel">
+        <div className="panel-head">
+          <div><h3>Unassigned Work Orders ({unassigned.length})</h3><p>Reported faults awaiting technician assignment</p></div>
+        </div>
+        {error && <Alert kind="error">{error}</Alert>}
+        {unassigned.length === 0
+          ? <EmptyState title="All caught up" text="No unassigned work orders." />
+          : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>#</th><th>Issue</th><th className="hide-sm">Asset</th><th>Priority</th><th className="hide-sm">Created</th><th>Assign To</th><th></th></tr></thead>
+                <tbody>
+                  {unassigned.map(o => (
+                    <tr key={o.id}>
+                      <td className="mono nowrap">{o.code}</td>
+                      <td><strong>{o.title}</strong></td>
+                      <td className="hide-sm">{o.assetName || '—'}</td>
+                      <td><Badge value={o.priority} /></td>
+                      <td className="hide-sm">{formatDate(o.createdAt)}</td>
+                      <td>
+                        <select
+                          value={assigning[o.id] || ''}
+                          onChange={e => setAssigning(prev => ({ ...prev, [o.id]: e.target.value }))}
+                          aria-label="Select technician"
+                          style={{ minWidth: 140 }}
+                        >
+                          <option value="">Select technician...</option>
+                          {technicians.map(t => <option key={t.id} value={t.id}>{t.fullName}</option>)}
+                        </select>
+                      </td>
+                      <td>
+                        <button
+                          className="btn btn-primary btn-xs"
+                          disabled={!assigning[o.id] || busy === o.id}
+                          onClick={() => assign(o.id)}
+                        >
+                          {busy === o.id ? 'Assigning...' : 'Assign'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        }
+      </div>
+      <div className="panel">
+        <div className="panel-head"><div><h3>Technician Workload</h3><p>Open jobs per technician</p></div></div>
+        {workload.length === 0
+          ? <div className="empty-inline">No active technicians.</div>
+          : (
+            <div className="workload-list">
+              {workload.map(t => (
+                <div key={t.id} className="workload-row">
+                  <span className="workload-name">{t.fullName}</span>
+                  <div className="pipeline-track">
+                    <div className="pipeline-fill fill-in_progress" style={{ width: Math.min(100, t.open * 10) + '%' }} />
+                  </div>
+                  <strong>{t.open} open</strong>
+                </div>
+              ))}
+            </div>
+          )
+        }
+      </div>
+    </div>
+  );
+}
+
+function FieldActivitiesTab({ orders, role, userId, onToast, onOrdersChange, onLoad }: WOTabProps) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const active = useMemo(() => orders.filter(o => o.status === 'IN_PROGRESS'), [orders]);
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+        <button className="btn btn-outline btn-sm" onClick={onLoad}><Icon name="refresh" size={15} /> Refresh</button>
+      </div>
+      <div className="panel">
+        <div className="panel-head"><div><h3>Active Field Work ({active.length})</h3><p>Work orders currently in progress</p></div></div>
+        {active.length === 0
+          ? <EmptyState title="No active field work" text="No work orders are currently in progress." />
+          : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Technician</th><th>Issue</th><th className="hide-sm">Asset</th><th className="hide-sm">Location</th><th>Priority</th><th className="hide-sm">Started</th><th></th></tr></thead>
+                <tbody>
+                  {active.map(o => (
+                    <tr key={o.id} className="row-click" onClick={() => setSelectedId(o.id)}>
+                      <td><strong>{o.assignedTechnician || '—'}</strong></td>
+                      <td>{o.title}</td>
+                      <td className="hide-sm">{o.assetName || '—'}</td>
+                      <td className="hide-sm">{o.location || '—'}</td>
+                      <td><Badge value={o.priority} /></td>
+                      <td className="hide-sm">{o.startedAt ? formatDateTime(o.startedAt) : '—'}</td>
+                      <td><button className="btn btn-outline btn-xs" onClick={e => { e.stopPropagation(); setSelectedId(o.id); }}>Open</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        }
+      </div>
+      {selectedId && (
+        <WorkOrderDetailModal
+          id={selectedId}
+          role={role}
+          userId={userId}
+          technicians={[]}
+          onClose={() => setSelectedId(null)}
+          onUpdated={(updated, msg) => { onOrdersChange(orders.map(o => o.id === updated.id ? updated : o)); onToast(msg); }}
+        />
+      )}
+    </div>
+  );
+}
+
+const PRIORITY_ORDER: Record<string, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
+const PRIORITY_CHIP_CLASS: Record<string, string> = {
+  CRITICAL: 'badge badge-red',
+  HIGH: 'badge badge-orange',
+  MEDIUM: 'badge badge-amber',
+  LOW: 'badge badge-blue',
+};
+
+export function buildCalendarDays(year: number, month: number, orders: any[]): {
+  date: Date; isCurrentMonth: boolean; isToday: boolean; workOrders: any[];
+}[] {
+  const firstDay = new Date(Date.UTC(year, month, 1));
+  const lastDay = new Date(Date.UTC(year, month + 1, 0));
+  const startDow = firstDay.getUTCDay(); // 0=Sun
+  const startOffset = startDow === 0 ? 6 : startDow - 1; // Monday-first
+  const start = new Date(firstDay);
+  start.setUTCDate(start.getUTCDate() - startOffset);
+  const endDow = lastDay.getUTCDay();
+  const endOffset = endDow === 0 ? 0 : 7 - endDow;
+  const end = new Date(lastDay);
+  end.setUTCDate(end.getUTCDate() + endOffset);
+
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const days: { date: Date; isCurrentMonth: boolean; isToday: boolean; workOrders: any[] }[] = [];
+  const cur = new Date(start);
+  while (cur <= end) {
+    const dateStr = cur.toISOString().slice(0, 10);
+    days.push({
+      date: new Date(cur),
+      isCurrentMonth: cur.getUTCMonth() === month,
+      isToday: dateStr === todayStr,
+      workOrders: orders.filter(o => o.dueAt && o.dueAt.slice(0, 10) === dateStr),
+    });
+    cur.setUTCDate(cur.getUTCDate() + 1);
+  }
+  return days;
+}
+
+function WorkOrderCalendarTab({ orders, role, userId, onToast, onOrdersChange }: WOTabProps) {
+  const today = new Date();
+  const [currentMonth, setCurrentMonth] = useState({ year: today.getFullYear(), month: today.getMonth() });
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const days = useMemo(
+    () => buildCalendarDays(currentMonth.year, currentMonth.month, orders),
+    [currentMonth, orders]
+  );
+
+  function prevMonth() {
+    setCurrentMonth(({ year, month }) =>
+      month === 0 ? { year: year - 1, month: 11 } : { year, month: month - 1 }
+    );
+  }
+  function nextMonth() {
+    setCurrentMonth(({ year, month }) =>
+      month === 11 ? { year: year + 1, month: 0 } : { year, month: month + 1 }
+    );
+  }
+
+  const monthLabel = new Date(Date.UTC(currentMonth.year, currentMonth.month, 1))
+    .toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+
+  return (
+    <div className="panel" style={{ padding: 16 }}>
+      <div className="wo-cal-header">
+        <div className="wo-cal-nav">
+          <button className="btn btn-outline btn-sm" onClick={prevMonth}>&lsaquo; Prev</button>
+          <strong>{monthLabel}</strong>
+          <button className="btn btn-outline btn-sm" onClick={nextMonth}>Next &rsaquo;</button>
+        </div>
+      </div>
+      <div className="wo-cal-weekdays">
+        {['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d => (
+          <div key={d} className="wo-cal-weekday">{d}</div>
+        ))}
+      </div>
+      <div className="wo-cal-grid">
+        {days.map((day, i) => {
+          const sorted = [...day.workOrders].sort((a, b) => {
+            const pd = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
+            if (pd !== 0) return pd;
+            return (a.dueAt || '').localeCompare(b.dueAt || '');
+          });
+          const shown = sorted.slice(0, 3);
+          const extra = sorted.length - 3;
+          return (
+            <div key={i} className={'wo-cal-day' + (!day.isCurrentMonth ? ' other-month' : '') + (day.isToday ? ' today' : '')}>
+              <div className="wo-cal-day-num">{day.date.getUTCDate()}</div>
+              {shown.map(o => (
+                <button key={o.id} className={'wo-cal-chip ' + (PRIORITY_CHIP_CLASS[o.priority] || 'badge badge-slate')} onClick={() => setSelectedId(o.id)} title={o.title}>
+                  {o.code}
+                </button>
+              ))}
+              {extra > 0 && <div className="wo-cal-more">+{extra} more</div>}
+            </div>
+          );
+        })}
+      </div>
+      {selectedId && (
+        <WorkOrderDetailModal
+          id={selectedId}
+          role={role}
+          userId={userId}
+          technicians={[]}
+          onClose={() => setSelectedId(null)}
+          onUpdated={(updated, msg) => { onOrdersChange(orders.map(o => o.id === updated.id ? updated : o)); onToast(msg); }}
+        />
+      )}
+    </div>
+  );
+}
+
+function WorkOrderHistoryTab({ orders, onToast }: WOTabProps) {
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [priority, setPriority] = useState('');
+  const [techSearch, setTechSearch] = useState('');
+  const [assetSearch, setAssetSearch] = useState('');
+
+  const completed = useMemo(() => orders.filter(o => o.status === 'COMPLETED'), [orders]);
+  const filtered = useMemo(() => completed.filter(o => {
+    if (fromDate && o.completedAt && o.completedAt.slice(0, 10) < fromDate) return false;
+    if (toDate && o.completedAt && o.completedAt.slice(0, 10) > toDate) return false;
+    if (priority && o.priority !== priority) return false;
+    const q = techSearch.trim().toLowerCase();
+    if (q && !String(o.assignedTechnician || '').toLowerCase().includes(q)) return false;
+    const aq = assetSearch.trim().toLowerCase();
+    if (aq && !String((o.assetName || '') + (o.assetCode || '')).toLowerCase().includes(aq)) return false;
+    return true;
+  }), [completed, fromDate, toDate, priority, techSearch, assetSearch]);
+
+  function resolutionHours(o: any): string {
+    if (!o.completedAt || !o.createdAt) return '—';
+    return (Math.round((Date.parse(o.completedAt) - Date.parse(o.createdAt)) / 3600000 * 10) / 10) + ' h';
+  }
+
+  function exportCsv() {
+    downloadCsv('cafso-wo-history.csv', [
+      ['Code', 'Title', 'Asset', 'Priority', 'Technician', 'Completed At', 'Resolution Time (hrs)'],
+      ...filtered.map(o => [
+        o.code, o.title, o.assetName || '', o.priority, o.assignedTechnician || '',
+        o.completedAt || '', resolutionHours(o),
+      ]),
+    ]);
+    onToast('CSV exported.');
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="toolbar" style={{ flexWrap: 'wrap' }}>
+        <label className="field" style={{ flex: '0 0 auto' }}>
+          <span style={{ fontSize: '.75rem' }}>From</span>
+          <input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} style={{ width: 140 }} />
+        </label>
+        <label className="field" style={{ flex: '0 0 auto' }}>
+          <span style={{ fontSize: '.75rem' }}>To</span>
+          <input type="date" value={toDate} onChange={e => setToDate(e.target.value)} style={{ width: 140 }} />
+        </label>
+        <select value={priority} onChange={e => setPriority(e.target.value)} aria-label="Filter by priority">
+          <option value="">All priorities</option>
+          {PRIORITIES.map(p => <option key={p} value={p}>{titleCase(p)}</option>)}
+        </select>
+        <div className="toolbar-search" style={{ maxWidth: 180 }}>
+          <Icon name="search" size={15} />
+          <input value={techSearch} onChange={e => setTechSearch(e.target.value)} placeholder="Technician..." />
+        </div>
+        <div className="toolbar-search" style={{ maxWidth: 180 }}>
+          <Icon name="search" size={15} />
+          <input value={assetSearch} onChange={e => setAssetSearch(e.target.value)} placeholder="Asset..." />
+        </div>
+        <span className="toolbar-count">{filtered.length} record{filtered.length === 1 ? '' : 's'}</span>
+        <button className="btn btn-outline btn-sm" onClick={exportCsv}><Icon name="download" size={15} /> Export CSV</button>
+      </div>
+      <div className="panel">
+        {filtered.length === 0
+          ? <EmptyState title="No completed work orders" text={completed.length === 0 ? 'No completed work orders yet.' : 'Try adjusting the filters.'} />
+          : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>#</th><th>Issue</th><th className="hide-sm">Asset</th><th className="hide-sm">Priority</th><th className="hide-sm">Technician</th><th>Completed</th><th className="hide-sm">Resolution</th></tr></thead>
+                <tbody>
+                  {filtered.map(o => (
+                    <tr key={o.id}>
+                      <td className="mono nowrap">{o.code}</td>
+                      <td><strong>{o.title}</strong></td>
+                      <td className="hide-sm">{o.assetName || '—'}</td>
+                      <td className="hide-sm"><Badge value={o.priority} /></td>
+                      <td className="hide-sm">{o.assignedTechnician || '—'}</td>
+                      <td>{o.completedAt ? formatDate(o.completedAt) : '—'}</td>
+                      <td className="hide-sm">{resolutionHours(o)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        }
+      </div>
     </div>
   );
 }

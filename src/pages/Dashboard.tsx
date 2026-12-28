@@ -4,7 +4,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { Badge, Loading, StatCard } from '../components/ui';
 import { Icon } from '../components/Icon';
-import { formatDate, percent, roleLabel, titleCase } from '../lib/format';
+import { formatDate, formatDateTime, percent, roleLabel, titleCase } from '../lib/format';
 
 // One shared organization dashboard for all office roles.
 // The role changes the KPIs, panels and quick actions. Technicians use the
@@ -34,6 +34,8 @@ export default function Dashboard() {
   const [contractOv, setContractOv] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [trendPeriod, setTrendPeriod] = useState<'daily' | 'weekly' | 'monthly'>('weekly');
+  const [upcomingMaintenance, setUpcomingMaintenance] = useState<any[]>([]);
 
   async function load() {
     setLoading(true);
@@ -46,6 +48,7 @@ export default function Dashboard() {
       api('/api/v1/inventory/requisitions'),
       api('/api/v1/notifications?limit=5'),
       api('/api/v1/contracts/overview'),
+      api('/api/v1/maintenance-plans'),
     ]);
     if (results[0].status === 'fulfilled') setOverview(results[0].value.data);
     else setError('Could not load the operations overview.');
@@ -55,6 +58,7 @@ export default function Dashboard() {
     if (results[4].status === 'fulfilled') setReqs(results[4].value.data);
     if (results[5].status === 'fulfilled') setNotifs(results[5].value.data.items);
     if (results[6].status === 'fulfilled') setContractOv(results[6].value.data);
+    if (results[7]?.status === 'fulfilled') setUpcomingMaintenance(results[7].value.data || []);
     setLoading(false);
   }
 
@@ -78,6 +82,57 @@ export default function Dashboard() {
   const pendingReview = orders.filter((o) => o.status === 'SUBMITTED');
   const unassigned = orders.filter((o) => o.status === 'REPORTED');
   const duePlans = (overview?.plans?.overdue ?? 0) + (overview?.plans?.dueSoon ?? 0);
+
+  // Upcoming plans: active plans due in the next 30 days.
+  const upcomingPlans = useMemo(() => {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const fmt = (d: Date) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    const now = new Date();
+    const todayS = fmt(now);
+    const endS = fmt(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 30));
+    return upcomingMaintenance.filter((p) => p.status === 'ACTIVE' && p.nextDueDate && p.nextDueDate >= todayS && p.nextDueDate <= endS);
+  }, [upcomingMaintenance]);
+
+  // Work order trends built from the loaded work orders for the selected period.
+  const trendPoints = useMemo(() => {
+    const now = new Date();
+    const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const short = (d: Date) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const buckets: { label: string; start: number; end: number }[] = [];
+    if (trendPeriod === 'daily') {
+      for (let i = 6; i >= 0; i--) {
+        const start = dayStart(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i));
+        buckets.push({ label: short(new Date(start)), start, end: start + 86400000 });
+      }
+    } else if (trendPeriod === 'weekly') {
+      for (let i = 5; i >= 0; i--) {
+        const end = dayStart(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i * 7 + 1));
+        const start = end - 7 * 86400000;
+        buckets.push({ label: short(new Date(start)), start, end });
+      }
+    } else {
+      for (let i = 5; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        const start = d.getTime();
+        const end = new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime();
+        buckets.push({ label: d.toLocaleDateString(undefined, { month: 'short' }), start, end });
+      }
+    }
+    return buckets.map((b) => {
+      const inBucket = (value: any) => {
+        if (!value) return false;
+        const t = new Date(value).getTime();
+        return !Number.isNaN(t) && t >= b.start && t < b.end;
+      };
+      return {
+        label: b.label,
+        created: orders.filter((o) => inBucket(o.createdAt)).length,
+        completed: orders.filter((o) => inBucket(o.completedAt)).length,
+        overdue: orders.filter((o) => o.status !== 'COMPLETED' && inBucket(o.dueAt) && new Date(o.dueAt).getTime() < Date.now()).length,
+      };
+    });
+  }, [orders, trendPeriod]);
+  const trendMax = Math.max(1, ...trendPoints.map((p) => Math.max(p.created, p.completed, p.overdue)));
 
   const isContract = role === 'CONTRACT_MANAGER';
   const isInventory = role === 'INVENTORY_MANAGER';
@@ -152,18 +207,20 @@ export default function Dashboard() {
 
   if (loading) return <Loading label="Loading dashboard..." />;
 
-  const queueList = isSupervisor ? pendingReview : isDispatcher ? unassigned : [];
-  const queueTitle = isSupervisor ? 'Awaiting Verification' : 'Unassigned Dispatch Queue';
-  const queueHint = isSupervisor ? 'Submitted jobs that need your review' : 'Fault reports that need a technician';
-  const showPipeline = !isInventory && !isRequester;
-  const showAssetStatus = !isInventory && !isRequester;
+  const heading = isSupervisor ? 'Maintenance Supervisor Dashboard' : isInventory ? 'Inventory Officer Dashboard' : isContract ? 'Contract Manager Dashboard' : 'Organization Dashboard';
+  const queueList = isDispatcher ? unassigned : [];
+  const queueTitle = 'Unassigned Dispatch Queue';
+  const queueHint = 'Fault reports that need a technician';
+  // The supervisor gets a verification-focused workspace instead of the admin pipeline.
+  const showPipeline = !isInventory && !isRequester && !isSupervisor;
+  const showAssetStatus = !isInventory && !isRequester && !isSupervisor;
 
   return (
     <div className="page">
       {error && <div className="alert alert-error">{error}</div>}
       <div className="page-head">
         <div>
-          <h1>Organization Dashboard</h1>
+          <h1>{heading}</h1>
           <p>Welcome back, {user?.fullName?.split(' ')[0]}. {ROLE_FOCUS[role] || 'Here is what is happening in your organization today.'}</p>
         </div>
         <div className="page-head-actions">
@@ -174,7 +231,7 @@ export default function Dashboard() {
       </div>
 
       <div className="stats-grid">
-        {kpis.map((k) => <StatCard key={k.label} label={k.label} value={k.value} sub={k.sub} icon={k.icon} tone={k.tone} />)}
+        {kpis.map((k) => <StatCard key={k.label} label={k.label} value={k.value} sub={k.sub} icon={k.icon} tone={k.tone} role="region" aria-label={k.label} />)}
       </div>
 
       <div className="dash-grid">
@@ -227,6 +284,137 @@ export default function Dashboard() {
               <strong>{assets.length}</strong><span>Total assets</span>
             </div>
           </section>
+        )}
+
+        {['ORG_ADMIN', 'MAINTENANCE_MANAGER', 'SUPERVISOR'].includes(role) && (
+          <section className="panel span-3">
+            <div className="panel-head">
+              <div><h3>Work Order Trends</h3><p>Created, completed and overdue over time</p></div>
+              <div className="row-actions">
+                {(['daily', 'weekly', 'monthly'] as const).map(p => (
+                  <button key={p} className={'btn btn-sm ' + (trendPeriod === p ? 'btn-primary' : 'btn-outline')} onClick={() => setTrendPeriod(p)}>
+                    {p.charAt(0).toUpperCase() + p.slice(1)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {trendPoints.every((p) => !p.created && !p.completed && !p.overdue) ? (
+              <div className="empty-inline">No work orders in this period.</div>
+            ) : (
+              <div className="trends-chart">
+                {trendPoints.map((pt, i) => (
+                  <div key={i} className="trends-col">
+                    <div className="trends-bars">
+                      <div className="trends-bar trends-bar-created" style={{ height: Math.round((pt.created / trendMax) * 80) + 'px' }} title={'Created: ' + pt.created} />
+                      <div className="trends-bar trends-bar-completed" style={{ height: Math.round((pt.completed / trendMax) * 80) + 'px' }} title={'Completed: ' + pt.completed} />
+                      <div className="trends-bar trends-bar-overdue" style={{ height: Math.round((pt.overdue / trendMax) * 80) + 'px' }} title={'Overdue: ' + pt.overdue} />
+                    </div>
+                    <span className="trends-label">{pt.label}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="trends-legend">
+              <span><span className="dot" style={{ background: '#3b82f6', display: 'inline-block' }} /> Created</span>
+              <span><span className="dot" style={{ background: '#22c55e', display: 'inline-block' }} /> Completed</span>
+              <span><span className="dot" style={{ background: '#ef4444', display: 'inline-block' }} /> Overdue</span>
+            </div>
+          </section>
+        )}
+
+        {['ORG_ADMIN', 'MAINTENANCE_MANAGER', 'ASSET_MANAGER'].includes(role) && (
+          <section className="panel">
+            <div className="panel-head">
+              <div><h3>Upcoming Maintenance</h3><p>Scheduled in the next 30 days</p></div>
+              <Link to="/plans" className="link-btn">All plans <Icon name="arrow" size={14} /></Link>
+            </div>
+            {upcomingPlans.length === 0
+              ? <div className="empty-inline">No scheduled maintenance in the next 30 days.</div>
+              : (
+                <div className="queue-list">
+                  {upcomingPlans.slice(0, 6).map((m: any) => (
+                    <div key={m.id} className="queue-item static">
+                      <div>
+                        <strong>{m.title}</strong>
+                        <div className="muted small">{m.assetName || m.assetCode || 'Asset'} · Due {formatDate(m.nextDueDate)}</div>
+                      </div>
+                      <Badge value={m.planType || 'PREVENTIVE'} />
+                    </div>
+                  ))}
+                  {upcomingPlans.length > 6 && <div className="muted small">And {upcomingPlans.length - 6} more.</div>}
+                </div>
+              )
+            }
+          </section>
+        )}
+
+        {role === 'ORG_ADMIN' && lowStock > 0 && (
+          <section className="panel">
+            <div className="panel-head">
+              <div><h3>Inventory Alerts</h3><p>Items below minimum stock level</p></div>
+              <Link to="/inventory" className="link-btn">Open inventory <Icon name="arrow" size={14} /></Link>
+            </div>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>SKU</th><th>Item</th><th>Available</th><th>Status</th></tr></thead>
+                <tbody>
+                  {items.filter((i) => i.state !== 'OK').slice(0, 5).map((i) => (
+                    <tr key={i.id} className="row-click" onClick={() => navigate('/inventory')}>
+                      <td className="mono">{i.sku}</td>
+                      <td><strong>{i.name}</strong></td>
+                      <td>{i.available} {i.unit}</td>
+                      <td><Badge value={i.state} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
+        {isSupervisor && (
+          <>
+            <section className="panel span-2">
+              <div className="panel-head">
+                <div><h3>Awaiting Verification ({pendingReview.length})</h3><p>Submitted jobs that need your review</p></div>
+                <Link to="/work-orders" className="link-btn">All work orders <Icon name="arrow" size={14} /></Link>
+              </div>
+              {pendingReview.length === 0 ? <div className="empty-inline">No submitted jobs wait for review.</div> : (
+                <div className="queue-list">
+                  {pendingReview.slice(0, 6).map((o) => (
+                    <button key={o.id} className="queue-item" onClick={() => navigate('/work-orders?open=' + o.id)}>
+                      <div>
+                        <strong>{o.assetName || o.title}</strong>
+                        <div className="muted small"><span className="mono">{o.code}</span> · {o.title}{o.assignedTechnician ? ' · ' + o.assignedTechnician : ''}{o.submittedAt ? ' · Submitted ' + formatDateTime(o.submittedAt) : ''}</div>
+                      </div>
+                      <div className="row-actions"><Badge value={o.priority} /><span className="btn btn-teal btn-xs">Review</span></div>
+                    </button>
+                  ))}
+                  {pendingReview.length > 6 && <div className="muted small">And {pendingReview.length - 6} more.</div>}
+                </div>
+              )}
+            </section>
+
+            <section className="panel">
+              <div className="panel-head">
+                <div><h3>Overdue Work Orders ({overdueOrders.length})</h3><p>Open jobs past their SLA deadline</p></div>
+              </div>
+              {overdueOrders.length === 0 ? <div className="empty-inline">No overdue work orders. All open jobs are inside SLA.</div> : (
+                <div className="queue-list">
+                  {overdueOrders.slice(0, 6).map((o) => (
+                    <button key={o.id} className="queue-item" onClick={() => navigate('/work-orders?open=' + o.id)}>
+                      <div>
+                        <strong>{o.title}</strong>
+                        <div className="muted small"><span className="mono">{o.code}</span> · Due {formatDateTime(o.dueAt)}{o.contractCode ? ' · ' + o.contractCode : ''}</div>
+                      </div>
+                      <Badge value={o.priority} />
+                    </button>
+                  ))}
+                  {overdueOrders.length > 6 && <div className="muted small">And {overdueOrders.length - 6} more.</div>}
+                </div>
+              )}
+            </section>
+          </>
         )}
 
         {queueList.length > 0 && (
@@ -304,7 +492,99 @@ export default function Dashboard() {
           </div>
         </section>
 
-        {!isInventory && (
+        {['ORG_ADMIN', 'CONTRACT_MANAGER', 'SUPERVISOR'].includes(role) && contractOv && (
+          <section className="panel">
+            <div className="panel-head">
+              <div><h3>SLA Performance</h3><p>Response and resolution compliance</p></div>
+              <Link to="/contracts/sla-monitoring" className="link-btn">View <Icon name="arrow" size={14} /></Link>
+            </div>
+            <div className="kpi-list">
+              <div>
+                <span>On-time Completed</span>
+                <strong>{contractOv?.sla?.onTimeCompleted ?? 0} / {contractOv?.sla?.completed ?? 0}</strong>
+              </div>
+              <div>
+                <span>Resolution Compliance</span>
+                <strong className={(contractOv?.sla?.compliancePct ?? 100) < 95 ? 'text-danger' : 'text-success'}>
+                  {percent(contractOv?.sla?.compliancePct)}
+                </strong>
+              </div>
+              <div>
+                <span>Open SLA Breaches</span>
+                <strong className={(contractOv?.sla?.breachedOpen ?? 0) > 0 ? 'text-danger' : ''}>
+                  {contractOv?.sla?.breachedOpen ?? 0}
+                </strong>
+              </div>
+              <div><span>Open Contract Jobs</span><strong>{contractOv?.sla?.open ?? 0}</strong></div>
+            </div>
+          </section>
+        )}
+
+        {['ORG_ADMIN', 'MAINTENANCE_MANAGER'].includes(role) && (
+          <section className="panel">
+            <div className="panel-head">
+              <div><h3>Technician Workload</h3><p>Open and completed jobs per technician</p></div>
+            </div>
+            {(overview?.technicians || []).length === 0
+              ? <div className="empty-inline">No active technicians in the organisation.</div>
+              : (
+                <div className="workload-list">
+                  {(overview.technicians || []).slice(0, 6).map((t: any) => (
+                    <div key={t.id} className="workload-row">
+                      <span className="workload-name">{t.name}</span>
+                      <div className="pipeline-track">
+                        <div className="pipeline-fill fill-in_progress" style={{ width: Math.min(100, Math.round((t.open / Math.max(1, t.open + t.completed)) * 100)) + '%' }} />
+                      </div>
+                      <strong>{t.open} open</strong>
+                    </div>
+                  ))}
+                </div>
+              )
+            }
+          </section>
+        )}
+
+        {isSupervisor ? (
+          <>
+            <section className="panel span-2">
+              <div className="panel-head">
+                <div><h3>Team Workload</h3><p>Open and completed jobs by technician</p></div>
+              </div>
+              {(overview?.technicians || []).length === 0 ? <div className="empty-inline">No active technicians in the organization.</div> : (
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>Technician</th><th>Open Jobs</th><th>Completed</th></tr></thead>
+                    <tbody>
+                      {overview.technicians.map((t: any) => (
+                        <tr key={t.id}>
+                          <td><strong>{t.name}</strong></td>
+                          <td>{t.open}</td>
+                          <td>{t.completed}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+            <section className="panel">
+              <div className="panel-head">
+                <div><h3>Top Risk Assets</h3><p>Highest condition risk first</p></div>
+                <Link to="/assets" className="link-btn">All assets <Icon name="arrow" size={14} /></Link>
+              </div>
+              {(overview?.topRiskAssets || []).length === 0 ? <div className="empty-inline">No assets registered.</div> : (
+                <div className="queue-list">
+                  {overview.topRiskAssets.map((a: any) => (
+                    <button key={a.id} className="queue-item" onClick={() => navigate('/assets')}>
+                      <div><strong>{a.name}</strong><div className="muted small"><span className="mono">{a.assetCode}</span> · Risk score {a.riskScore}</div></div>
+                      <Badge value={a.condition} />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+          </>
+        ) : !isInventory && (
           <section className={'panel ' + (isRequester ? 'span-2' : 'span-2')}>
             <div className="panel-head">
               <div><h3>{isRequester ? 'My Service Requests' : 'Recent Work Orders'}</h3><p>{isRequester ? 'Faults you reported and their status' : 'Latest maintenance activity'}</p></div>

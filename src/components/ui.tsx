@@ -55,15 +55,17 @@ export function Modal({ title, subtitle, onClose, children, footer, wide }: {
   );
 }
 
-export function StatCard({ label, value, sub, icon, tone = 'blue' }: {
+export function StatCard({ label, value, sub, icon, tone = 'blue', role: ariaRole, 'aria-label': ariaLabel }: {
   label: string;
   value: React.ReactNode;
   sub?: string;
   icon?: string;
   tone?: 'blue' | 'green' | 'amber' | 'red' | 'violet' | 'slate';
+  role?: string;
+  'aria-label'?: string;
 }) {
   return (
-    <div className="stat-card">
+    <div className="stat-card" role={ariaRole} aria-label={ariaLabel}>
       <div className={'stat-icon tone-' + tone}><Icon name={icon || 'dashboard'} size={22} /></div>
       <div style={{ minWidth: 0 }}>
         <div className="stat-label">{label}</div>
@@ -97,5 +99,54 @@ export function Toast({ message, kind = 'success', onClose }: { message: string;
       <span>{message}</span>
       {onClose && <button className="icon-btn" onClick={onClose} aria-label="Dismiss"><Icon name="close" size={14} /></button>}
     </div>
+  );
+}
+
+interface ConfirmationDialogProps {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  variant?: 'danger' | 'warning';
+  onConfirm: () => void;
+  onCancel: () => void;
+  loading?: boolean;
+  error?: string | null;
+}
+
+export function ConfirmationDialog({
+  title,
+  message,
+  confirmLabel = 'Confirm',
+  cancelLabel = 'Cancel',
+  variant = 'danger',
+  onConfirm,
+  onCancel,
+  loading = false,
+  error,
+}: ConfirmationDialogProps) {
+  return (
+    <Modal title={title} onClose={onCancel}>
+      <div className="confirm-dialog-body">
+        <p className="confirm-dialog-message">{message}</p>
+        {error && <div className="alert alert-error">{error}</div>}
+        <div className="confirm-dialog-actions">
+          <button
+            className="btn btn-outline"
+            onClick={onCancel}
+            disabled={loading}
+          >
+            {cancelLabel}
+          </button>
+          <button
+            className={variant === 'danger' ? 'btn btn-danger' : 'btn btn-outline text-warning'}
+            onClick={onConfirm}
+            disabled={loading}
+          >
+            {loading ? 'Processing…' : confirmLabel}
+          </button>
+        </div>
+      </div>
+    </Modal>
   );
 }

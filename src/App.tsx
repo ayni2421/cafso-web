@@ -87,6 +87,7 @@ function AppRoutes() {
         <Route path="assets/maintenance-history" element={<Assets initialTab="maintenance-history" />} />
         <Route path="assets/inspections" element={<Assets initialTab="inspections" />} />
         <Route path="assets/lifecycle" element={<RequireRole roles={['ORG_ADMIN','ASSET_MANAGER']}><Assets initialTab="lifecycle" /></RequireRole>} />
+        <Route path="assets/risk" element={<RequireRole roles={['ORG_ADMIN','ASSET_MANAGER','MAINTENANCE_MANAGER','SUPERVISOR']}><Assets initialTab="risk" /></RequireRole>} />
         <Route path="work-orders" element={<WorkOrders />} />
         <Route path="maintenance-requests" element={<WorkOrders initialTab="maintenance-requests" />} />
         <Route path="dispatch" element={<RequireRole roles={['ORG_ADMIN','DISPATCHER','MAINTENANCE_MANAGER','SUPERVISOR']}><WorkOrders initialTab="dispatch" /></RequireRole>} />
@@ -105,6 +106,7 @@ function AppRoutes() {
         <Route path="inventory/movements" element={<RequireRole roles={['ORG_ADMIN','INVENTORY_MANAGER']}><Inventory initialTab="movements" /></RequireRole>} />
         <Route path="inventory/reservations" element={<RequireRole roles={['ORG_ADMIN','INVENTORY_MANAGER']}><Inventory initialTab="reservations" /></RequireRole>} />
         <Route path="inventory/alerts" element={<RequireRole roles={['ORG_ADMIN','INVENTORY_MANAGER']}><Inventory initialTab="alerts" /></RequireRole>} />
+        <Route path="inventory/forecast" element={<RequireRole roles={['ORG_ADMIN','INVENTORY_MANAGER']}><Inventory initialTab="forecast" /></RequireRole>} />
         <Route path="reports" element={<RequireRole roles={['ORG_ADMIN', 'SUPERVISOR', 'MAINTENANCE_MANAGER', 'DISPATCHER']}><Reports /></RequireRole>} />
         <Route path="reports/operations" element={<RequireRole roles={['ORG_ADMIN','SUPERVISOR','MAINTENANCE_MANAGER','DISPATCHER','ASSET_MANAGER','CONTRACT_MANAGER']}><Reports initialTab="operations" /></RequireRole>} />
         <Route path="reports/assets" element={<RequireRole roles={['ORG_ADMIN','SUPERVISOR','MAINTENANCE_MANAGER','DISPATCHER','ASSET_MANAGER','CONTRACT_MANAGER']}><Reports initialTab="assets" /></RequireRole>} />

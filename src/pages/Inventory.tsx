@@ -129,6 +129,7 @@ export default function Inventory({ initialTab }: { initialTab?: string } = {}) 
         <button className={activeTab === 'movements' ? 'active' : ''} onClick={() => navigate('/inventory/movements')}>Stock Movements</button>
         <button className={activeTab === 'reservations' ? 'active' : ''} onClick={() => navigate('/inventory/reservations')}>Reservations</button>
         <button className={activeTab === 'alerts' ? 'active' : ''} onClick={() => navigate('/inventory/alerts')}>Low Stock &amp; Alerts</button>
+        {canManage && <button className={activeTab === 'forecast' ? 'active' : ''} onClick={() => navigate('/inventory/forecast')}>Demand Forecast</button>}
       </div>
 
       {activeTab === 'overview' && (
@@ -203,6 +204,7 @@ export default function Inventory({ initialTab }: { initialTab?: string } = {}) 
       {activeTab === 'reservations' && <StockReservationsTab {...tabProps} />}
       {activeTab === 'alerts' && <LowStockAlertsTab {...tabProps} />}
       {activeTab === 'warehouses' && <WarehousesTab {...tabProps} />}
+      {activeTab === 'forecast' && canManage && <DemandForecastTab />}
 
       {addOpen && <AddItemModal onClose={() => setAddOpen(false)} onSaved={(item) => { setItems((list) => sortItemsBySku([...list, item])); setAddOpen(false); setToast('Item ' + item.sku + ' added.'); }} />}
       {reorderItem && <ReorderModal item={reorderItem} onClose={() => setReorderItem(null)} onSaved={(req) => { setReqs((list) => [req, ...list]); setReorderItem(null); setToast('Requisition created for ' + req.quantity + ' ' + req.itemUnit + ' of ' + req.itemSku + '.'); }} />}
@@ -607,5 +609,86 @@ function WarehouseFormModal({ warehouse, onClose, onSaved }: { warehouse: any | 
         <label className="field"><span>Notes</span><input value={form.notes} onChange={e => set('notes', e.target.value)} placeholder="Optional notes" /></label>
       </form>
     </Modal>
+  );
+}
+
+// ======= DemandForecastTab =======
+function DemandForecastTab() {
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api('/api/v1/inventory/forecast')
+      .then(r => { setData(r.data); setLoading(false); })
+      .catch((e: any) => { setError(e.message); setLoading(false); });
+  }, []);
+
+  const RISK_COLOR: Record<string, string> = { CRITICAL: 'text-danger', WARNING: 'text-warning', OK: 'text-success' };
+  const RISK_BADGE: Record<string, string> = { CRITICAL: 'badge badge-red', WARNING: 'badge badge-amber', OK: 'badge badge-green' };
+
+  if (loading) return <Loading />;
+  if (error) return <Alert kind="error">{error}</Alert>;
+  if (!data) return null;
+
+  const { summary, forecasts } = data;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div className="stats-grid">
+        <div className="stat-card"><div className="stat-icon tone-red"><Icon name="alert" size={22} /></div><div><div className="stat-label">Critical shortage risk</div><div className="stat-value">{summary.critical}</div><div className="stat-sub">&lt; 7 days supply</div></div></div>
+        <div className="stat-card"><div className="stat-icon tone-amber"><Icon name="alert" size={22} /></div><div><div className="stat-label">Reorder warning</div><div className="stat-value">{summary.warning}</div><div className="stat-sub">&lt; 21 days supply</div></div></div>
+        <div className="stat-card"><div className="stat-icon tone-green"><Icon name="check" size={22} /></div><div><div className="stat-label">Adequate stock</div><div className="stat-value">{summary.ok}</div><div className="stat-sub">No action needed</div></div></div>
+        <div className="stat-card"><div className="stat-icon tone-blue"><Icon name="clock" size={22} /></div><div><div className="stat-label">Analysis window</div><div className="stat-value">{summary.windowDays}d</div><div className="stat-sub">Historical consumption</div></div></div>
+      </div>
+
+      <div className="panel">
+        <div className="panel-head">
+          <div>
+            <h3>Spare Parts Demand Forecast</h3>
+            <p>Based on {summary.windowDays}-day consumption history. Suggested order quantities account for outstanding purchase orders.</p>
+          </div>
+        </div>
+        {forecasts.length === 0 ? (
+          <EmptyState title="No inventory items" text="Add spare parts to the catalog to see demand forecasts." />
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>SKU</th><th>Part</th><th>Available</th>
+                  <th className="hide-sm">Daily rate</th>
+                  <th className="hide-sm">Days left</th>
+                  <th className="hide-sm">Monthly forecast</th>
+                  <th className="hide-sm">On order</th>
+                  <th>Suggest order</th>
+                  <th>Risk</th>
+                </tr>
+              </thead>
+              <tbody>
+                {forecasts.map((f: any) => (
+                  <tr key={f.itemId} className={f.riskLevel === 'CRITICAL' ? 'row-critical' : ''}>
+                    <td className="mono small">{f.sku}</td>
+                    <td><strong>{f.name}</strong></td>
+                    <td className={f.available <= f.reorderLevel ? 'text-danger' : ''}>{f.available} {f.unit}</td>
+                    <td className="hide-sm">{f.dailyConsumptionRate > 0 ? f.dailyConsumptionRate + '/day' : '—'}</td>
+                    <td className="hide-sm">
+                      {f.daysOfSupply === null ? <span className="muted">∞</span>
+                        : f.daysOfSupply < 7 ? <strong className="text-danger">{f.daysOfSupply}d</strong>
+                        : f.daysOfSupply < 21 ? <span className="text-warning">{f.daysOfSupply}d</span>
+                        : <span>{f.daysOfSupply}d</span>}
+                    </td>
+                    <td className="hide-sm">{f.monthlyForecast > 0 ? f.monthlyForecast + ' ' + f.unit : '—'}</td>
+                    <td className="hide-sm">{f.outstandingOnOrder > 0 ? <span className="text-success">{f.outstandingOnOrder} {f.unit}</span> : '—'}</td>
+                    <td>{f.suggestedOrderQty > 0 ? <strong>{f.suggestedOrderQty} {f.unit}</strong> : <span className="muted">—</span>}</td>
+                    <td><span className={RISK_BADGE[f.riskLevel] || ''}>{f.riskLevel}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

@@ -109,6 +109,9 @@ export default function Assets({ initialTab }: { initialTab?: string } = {}) {
         {['ORG_ADMIN','ASSET_MANAGER'].includes(role) && (
           <button className={activeTab === 'lifecycle' ? 'active' : ''} onClick={() => navigate('/assets/lifecycle')}>Lifecycle</button>
         )}
+        {['ORG_ADMIN','ASSET_MANAGER','MAINTENANCE_MANAGER','SUPERVISOR'].includes(role) && (
+          <button className={activeTab === 'risk' ? 'active' : ''} onClick={() => navigate('/assets/risk')}>Risk &amp; Intelligence</button>
+        )}
       </div>
 
       {activeTab === 'list' && (
@@ -154,6 +157,7 @@ export default function Assets({ initialTab }: { initialTab?: string } = {}) {
       {activeTab === 'maintenance-history' && <MaintenanceHistoryTab {...assetTabProps} />}
       {activeTab === 'inspections' && <AssetInspectionsTab {...assetTabProps} />}
       {activeTab === 'lifecycle' && <AssetLifecycleTab {...assetTabProps} />}
+      {activeTab === 'risk' && <RiskIntelligenceTab {...assetTabProps} />}
     </div>
   );
 }
@@ -658,5 +662,220 @@ function AssetLifecycleTab({ assets, onToast, onAssetsChange }: AssetTabProps) {
         </div>
       ))}
     </div>
+  );
+}
+
+// ======= Risk & Intelligence Tab =======
+function RiskIntelligenceTab({ assets, role }: AssetTabProps) {
+  const navigate = useNavigate();
+  const [dashboard, setDashboard] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [failureAsset, setFailureAsset] = useState<any>(null);
+  const [qrAsset, setQrAsset] = useState<any>(null);
+
+  useEffect(() => {
+    setLoading(true);
+    api('/api/v1/assets/risk-dashboard')
+      .then(r => { setDashboard(r.data); setLoading(false); })
+      .catch((e: any) => { setError(e.message); setLoading(false); });
+  }, []);
+
+  const CRIT_COLOR: Record<string, string> = { CRITICAL: 'text-danger', HIGH: 'text-warning', MEDIUM: '', LOW: 'text-success' };
+  const RISK_BAR: Record<string, string> = { CRITICAL: '#ef4444', HIGH: '#f59e0b', MEDIUM: '#3b82f6', LOW: '#22c55e' };
+
+  if (loading) return <Loading />;
+  if (error) return <Alert kind="error">{error}</Alert>;
+  if (!dashboard) return null;
+
+  const { summary, assets: riskAssets } = dashboard;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* Summary strip */}
+      <div className="stats-grid">
+        <div className="stat-card"><div className="stat-icon tone-red"><Icon name="alert" size={22} /></div><div><div className="stat-label">Critical Risk</div><div className="stat-value">{summary.critical}</div><div className="stat-sub">Score ≥ 80</div></div></div>
+        <div className="stat-card"><div className="stat-icon tone-amber"><Icon name="alert" size={22} /></div><div><div className="stat-label">High Risk</div><div className="stat-value">{summary.high}</div><div className="stat-sub">Score 60–79</div></div></div>
+        <div className="stat-card"><div className="stat-icon tone-blue"><Icon name="assets" size={22} /></div><div><div className="stat-label">Medium Risk</div><div className="stat-value">{summary.medium}</div><div className="stat-sub">Score 35–59</div></div></div>
+        <div className="stat-card"><div className="stat-icon tone-green"><Icon name="check" size={22} /></div><div><div className="stat-label">Total Downtime</div><div className="stat-value">{Math.round(summary.totalDowntimeMinutes / 60)}h</div><div className="stat-sub">Across all assets</div></div></div>
+      </div>
+
+      {/* Risk table */}
+      <div className="panel">
+        <div className="panel-head"><div><h3>Asset Risk Dashboard</h3><p>Composite risk score = condition severity × criticality weight. Higher = more urgent attention.</p></div></div>
+        {riskAssets.length === 0 ? (
+          <EmptyState title="No assets registered" text="Register assets to see their risk scores." action={<button className="btn btn-primary btn-sm" onClick={() => navigate('/assets?new=1')}>Add Asset</button>} />
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Asset</th><th className="hide-sm">Category</th><th className="hide-sm">Location</th><th>Criticality</th><th>Condition</th><th>Risk Score</th><th className="hide-sm">Faults</th><th className="hide-sm">Downtime</th><th></th></tr></thead>
+              <tbody>
+                {riskAssets.map((a: any) => (
+                  <tr key={a.id} className={a.riskScore >= 80 ? 'row-critical' : ''}>
+                    <td><strong>{a.name}</strong><div className="muted small mono">{a.assetCode}</div></td>
+                    <td className="hide-sm">{titleCase(a.category)}</td>
+                    <td className="hide-sm">{a.location || '—'}</td>
+                    <td><span className={CRIT_COLOR[a.criticality] || ''}><strong>{a.criticality}</strong></span></td>
+                    <td><Badge value={a.condition} /></td>
+                    <td>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <div style={{ width: 60, height: 6, background: '#e2e8f0', borderRadius: 3, overflow: 'hidden' }}>
+                          <div style={{ width: a.riskScore + '%', height: '100%', background: RISK_BAR[a.riskScore >= 80 ? 'CRITICAL' : a.riskScore >= 60 ? 'HIGH' : a.riskScore >= 35 ? 'MEDIUM' : 'LOW'], borderRadius: 3 }} />
+                        </div>
+                        <strong>{a.riskScore}</strong>
+                      </div>
+                    </td>
+                    <td className="hide-sm">{a.faultCount}{a.openFaults > 0 && <span className="text-danger"> ({a.openFaults} open)</span>}</td>
+                    <td className="hide-sm">{a.downtimeMinutes >= 60 ? Math.round(a.downtimeMinutes / 60) + 'h' : a.downtimeMinutes + 'm'}</td>
+                    <td>
+                      <div style={{ display: 'flex', gap: 4 }}>
+                        <button className="btn btn-outline btn-xs" onClick={() => setFailureAsset(a)} title="Failure analysis">Analysis</button>
+                        <button className="btn btn-outline btn-xs" onClick={() => setQrAsset(a)} title="QR code">QR</button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Failure analysis modal */}
+      {failureAsset && <FailureAnalysisModal asset={failureAsset} onClose={() => setFailureAsset(null)} />}
+
+      {/* QR code modal */}
+      {qrAsset && <QrCodeModal asset={qrAsset} onClose={() => setQrAsset(null)} />}
+    </div>
+  );
+}
+
+function FailureAnalysisModal({ asset, onClose }: { asset: any; onClose: () => void }) {
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api('/api/v1/assets/' + asset.id + '/failures')
+      .then(r => { setData(r.data); setLoading(false); })
+      .catch((e: any) => { setError(e.message); setLoading(false); });
+  }, [asset.id]);
+
+  return (
+    <Modal title={'Failure Analysis — ' + asset.name} subtitle={asset.assetCode + ' · ' + titleCase(asset.category)} onClose={onClose}
+      footer={<button className="btn btn-outline" onClick={onClose}>Close</button>} wide>
+      {error && <Alert kind="error">{error}</Alert>}
+      {loading ? <Loading /> : !data ? null : (
+        <div className="form-stack">
+          <div className="info-grid">
+            <div><span>Total fault reports</span><strong>{data.totalFaults}</strong></div>
+            <div><span>Resolved</span><strong>{data.resolvedFaults}</strong></div>
+            <div><span>Repeat risk</span><strong className={data.repeatRisk === 'HIGH' ? 'text-danger' : data.repeatRisk === 'MEDIUM' ? 'text-warning' : 'text-success'}>{data.repeatRisk}</strong></div>
+          </div>
+
+          {data.recommendation && (
+            <div className="lp-callout" style={{ background: '#fff7ed', borderColor: '#fed7aa' }}>
+              <div className="lp-callout-icon">⚠️</div>
+              <div><strong style={{ color: '#92400e' }}>Recommendation</strong><p style={{ color: '#78350f', fontSize: '.875rem', marginTop: 4 }}>{data.recommendation}</p></div>
+            </div>
+          )}
+
+          {data.repeatedPatterns.length > 0 && (
+            <div className="sub-card">
+              <h4>Repeated failure patterns</h4>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Pattern</th><th>Occurrences</th></tr></thead>
+                  <tbody>
+                    {data.repeatedPatterns.map((p: any, i: number) => (
+                      <tr key={i}><td>{p.pattern}</td><td><strong className="text-danger">{p.occurrences}×</strong></td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {data.partsHistory.length > 0 && (
+            <div className="sub-card">
+              <h4>Parts history on this asset</h4>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>SKU</th><th>Part</th><th>Requests</th><th>Total qty</th></tr></thead>
+                  <tbody>
+                    {data.partsHistory.map((p: any) => (
+                      <tr key={p.sku}><td className="mono small">{p.sku}</td><td>{p.partName}</td><td>{p.requestCount}</td><td>{p.totalQuantity}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {data.recentFaults.length > 0 && (
+            <div className="sub-card">
+              <h4>Recent fault work orders</h4>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>#</th><th>Title</th><th>Priority</th><th>Status</th><th className="hide-sm">Reported</th></tr></thead>
+                  <tbody>
+                    {data.recentFaults.map((w: any) => (
+                      <tr key={w.id}><td className="mono small">{w.code}</td><td>{w.title}</td><td><Badge value={w.priority} /></td><td><Badge value={w.status} /></td><td className="hide-sm">{formatDate(w.createdAt)}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+function QrCodeModal({ asset, onClose }: { asset: any; onClose: () => void }) {
+  const [qrData, setQrData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    api('/api/v1/assets/' + asset.id + '/qr')
+      .then(r => { setQrData(r.data); setLoading(false); })
+      .catch((e: any) => { setError(e.message); setLoading(false); });
+  }, [asset.id]);
+
+  function copy() {
+    if (!qrData?.url) return;
+    navigator.clipboard?.writeText(qrData.url);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }
+
+  return (
+    <Modal title={'Asset QR Code — ' + asset.name} subtitle={asset.assetCode} onClose={onClose}
+      footer={<button className="btn btn-outline" onClick={onClose}>Close</button>}>
+      {error && <Alert kind="error">{error}</Alert>}
+      {loading ? <Loading /> : !qrData ? null : (
+        <div style={{ textAlign: 'center', padding: '12px 0' }}>
+          <p className="muted small" style={{ marginBottom: 16 }}>
+            Print and attach this URL label to the physical asset. When scanned, it opens the asset record directly.
+          </p>
+          {/* QR rendered via a free API (browser-side, no server dependency) */}
+          <img
+            src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(qrData.url)}`}
+            alt={'QR code for ' + asset.name}
+            style={{ width: 200, height: 200, border: '1px solid #e2e8f0', borderRadius: 8 }}
+          />
+          <div className="copy-row" style={{ marginTop: 16 }}>
+            <code style={{ fontSize: '.78rem', wordBreak: 'break-all' }}>{qrData.url}</code>
+            <button className="btn btn-outline btn-xs" onClick={copy}>{copied ? 'Copied!' : 'Copy URL'}</button>
+          </div>
+          <div className="muted small" style={{ marginTop: 10 }}>
+            Asset: <strong>{qrData.name}</strong> · Code: <strong>{qrData.assetCode}</strong>
+          </div>
+        </div>
+      )}
+    </Modal>
   );
 }

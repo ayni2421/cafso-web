@@ -1,6 +1,5 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { API_BASE } from '../lib/api';
 import './Landing.css';
 
 const ROLES = [
@@ -51,7 +50,6 @@ export default function Landing() {
             <span className="lp-nav-name">CAFSO Network</span>
           </div>
           <div className="lp-nav-actions">
-            <a href={API_BASE + '/api/docs'} target="_blank" rel="noreferrer" className="lp-btn lp-btn-ghost lp-btn-sm lp-hide-mobile">API Docs</a>
             <button className="lp-btn lp-btn-ghost lp-btn-sm" onClick={() => navigate('/login')}>Sign In</button>
             <button className="lp-btn lp-btn-teal lp-btn-sm" onClick={() => navigate('/register')}>Get Started</button>
           </div>
@@ -180,20 +178,33 @@ export default function Landing() {
         <div className="lp-container">
           <div className="lp-head lp-head-light" style={{ marginBottom: '2.5rem' }}>
             <h2>Platform Services</h2>
-            <p>Identity, assets and maintenance run in one backend service. Other modules are planned.</p>
+            <p>Asset management, maintenance, inventory, procurement and contracts — all in one integrated platform.</p>
           </div>
           <div className="lp-grid4" style={{ gap: '.75rem', marginBottom: '2rem' }}>
-            <a href={API_BASE + '/api/docs'} target="_blank" rel="noreferrer" className="lp-service">
+            <div className="lp-service">
               <div className="lp-service-head">
-                <span className="lp-service-tag">API</span>
-                <span className="lp-service-name">Identity, Assets &amp; Maintenance</span>
+                <span className="lp-service-tag">Core</span>
+                <span className="lp-service-name">Identity &amp; Access</span>
               </div>
-              <p>Auth, JWT, RBAC, multi-tenancy, audit, assets, photos, maintenance plans</p>
-              <div className="lp-service-port">:4000 — API Docs</div>
-            </a>
+              <p>Auth, JWT, RBAC, multi-tenancy, audit logs, invitations and organization management</p>
+            </div>
+            <div className="lp-service">
+              <div className="lp-service-head">
+                <span className="lp-service-tag">Ops</span>
+                <span className="lp-service-name">Assets &amp; Work Orders</span>
+              </div>
+              <p>Asset register, maintenance plans, work order lifecycle, SLA enforcement and field activities</p>
+            </div>
+            <div className="lp-service">
+              <div className="lp-service-head">
+                <span className="lp-service-tag">Supply</span>
+                <span className="lp-service-name">Inventory &amp; Procurement</span>
+              </div>
+              <p>Stock tracking, warehouses, reorder alerts, purchase orders and goods receipt</p>
+            </div>
             <div className="lp-infra">
               <div className="lp-infra-title">Infrastructure</div>
-              <div className="lp-infra-text">Node.js + Express<br />SQLite database<br />Local file uploads</div>
+              <div className="lp-infra-text">Node.js + Express<br />SQLite database<br />REST API + OpenAPI<br />Multi-tenant isolation</div>
             </div>
           </div>
         </div>

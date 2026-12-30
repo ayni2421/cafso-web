@@ -155,7 +155,7 @@ describe('Property 21: Work order chips appear on the correct calendar day', () 
       fc.integer({ min: 0, max: 11 }),
       fc.array(fc.record({
         id: fc.uuid(),
-        dueAt: fc.option(fc.date({ min: new Date('2023-01-01'), max: new Date('2025-12-31') }).map(d => d.toISOString())),
+        dueAt: fc.option(fc.date({ min: new Date('2023-01-01'), max: new Date('2025-12-31'), noInvalidDate: true }).map(d => d.toISOString())),
         priority: fc.constantFrom(...ALL_PRIORITIES),
         status: fc.constantFrom(...ALL_STATUSES),
       }), { maxLength: 10 }),

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { Alert, Badge, EmptyState, Loading, Toast } from '../components/ui';
+import { Alert, Badge, EmptyState, Loading, Modal, Toast } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { formatDate, formatDateTime, roleLabel, titleCase } from '../lib/format';
 
@@ -165,15 +165,7 @@ export default function Admin({ initialTab }: { initialTab?: string } = {}) {
       )}
 
       {tab === 'roles' && <RolesTab />}
-      {tab === 'departments' && (
-        <div className="panel">
-          <EmptyState
-            title="Departments & Teams"
-            text="Departments and team groupings are planned for a future release. Use Roles to control access for now."
-            action={<button className="btn btn-outline btn-sm" onClick={() => setTab('members')}>Go to Users &amp; Employees</button>}
-          />
-        </div>
-      )}
+      {tab === 'departments' && <DepartmentsTab members={members} onToast={setToast} />}
       {tab === 'locations' && <LocationsTab onNavigate={navigate} />}
       {tab === 'integrations' && <IntegrationsTab />}
     </div>
@@ -376,6 +368,228 @@ function LocationsTab({ onNavigate }: { onNavigate: (to: string) => void }) {
         )
       }
     </div>
+  );
+}
+
+function DepartmentsTab({ members, onToast }: { members: any[]; onToast: (msg: string) => void }) {
+  const { activeOrgId } = useAuth();
+  const [departments, setDepartments] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState('');
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<any | null>(null);
+  const [membersModal, setMembersModal] = useState<any | null>(null);
+
+  async function load() {
+    setLoading(true); setError('');
+    try {
+      const res = await api('/api/v1/departments');
+      setDepartments(res.data);
+    } catch (err: any) { setError(err.message); }
+    setLoading(false);
+  }
+  useEffect(() => { load(); }, [activeOrgId]);
+
+  async function toggleStatus(dept: any) {
+    const next = dept.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    if (!window.confirm(`${next === 'INACTIVE' ? 'Deactivate' : 'Reactivate'} department "${dept.name}"?`)) return;
+    setBusy(dept.id);
+    try {
+      const res = await api('/api/v1/departments/' + dept.id, { method: 'PATCH', body: { status: next } });
+      setDepartments(list => list.map(d => d.id === dept.id ? res.data : d));
+      onToast(`Department "${dept.name}" is now ${next === 'ACTIVE' ? 'active' : 'inactive'}.`);
+    } catch (err: any) { onToast('Error: ' + err.message); }
+    setBusy('');
+  }
+
+  function openAdd() { setEditing(null); setModalOpen(true); }
+  function openEdit(d: any) { setEditing(d); setModalOpen(true); }
+
+  if (loading) return <Loading />;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {error && <Alert kind="error">{error}</Alert>}
+      <div className="panel">
+        <div className="panel-head">
+          <div><h3>Departments &amp; Teams</h3><p>Organise employees into functional groups.</p></div>
+          <button className="btn btn-primary btn-sm" onClick={openAdd}><Icon name="plus" size={15} /> Add Department</button>
+        </div>
+        {departments.length === 0 ? (
+          <EmptyState title="No departments yet" text="Create departments to organise your workforce." action={<button className="btn btn-primary btn-sm" onClick={openAdd}>Add Department</button>} />
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Name</th><th className="hide-sm">Description</th><th>Members</th><th>Status</th><th></th></tr></thead>
+              <tbody>
+                {departments.map(d => (
+                  <tr key={d.id}>
+                    <td><strong>{d.name}</strong></td>
+                    <td className="hide-sm">{d.description || '—'}</td>
+                    <td>{d.memberCount ?? 0}</td>
+                    <td><Badge value={d.status} /></td>
+                    <td>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button className="btn btn-outline btn-xs" onClick={() => setMembersModal(d)}>Members</button>
+                        <button className="btn btn-outline btn-xs" onClick={() => openEdit(d)}>Edit</button>
+                        <button className="btn btn-outline btn-xs" disabled={busy === d.id} onClick={() => toggleStatus(d)}>
+                          {d.status === 'ACTIVE' ? 'Deactivate' : 'Reactivate'}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+      {modalOpen && (
+        <DepartmentFormModal
+          department={editing}
+          onClose={() => setModalOpen(false)}
+          onSaved={(d) => {
+            if (editing) {
+              setDepartments(list => list.map(x => x.id === d.id ? d : x));
+              onToast('Department "' + d.name + '" updated.');
+            } else {
+              setDepartments(list => [...list, d]);
+              onToast('Department "' + d.name + '" created.');
+            }
+            setModalOpen(false);
+          }}
+        />
+      )}
+      {membersModal && (
+        <DepartmentMembersModal
+          department={membersModal}
+          orgMembers={members}
+          onClose={() => setMembersModal(null)}
+          onToast={onToast}
+          onUpdated={(d) => setDepartments(list => list.map(x => x.id === d.id ? d : x))}
+        />
+      )}
+    </div>
+  );
+}
+
+function DepartmentFormModal({ department, onClose, onSaved }: { department: any | null; onClose: () => void; onSaved: (d: any) => void }) {
+  const [form, setForm] = useState({ name: department?.name || '', description: department?.description || '' });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k: string, v: string) => setForm(f => ({ ...f, [k]: v }));
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault(); setError(''); setBusy(true);
+    try {
+      const res = department
+        ? await api('/api/v1/departments/' + department.id, { method: 'PATCH', body: form })
+        : await api('/api/v1/departments', { method: 'POST', body: form });
+      onSaved(res.data);
+    } catch (err: any) { setError(err.message); }
+    setBusy(false);
+  }
+
+  return (
+    <Modal title={department ? 'Edit Department' : 'Add Department'} subtitle={department ? 'Update department details.' : 'Create a new department or team.'} onClose={onClose}
+      footer={<><button className="btn btn-outline" onClick={onClose}>Cancel</button><button className="btn btn-primary" form="dept-form" type="submit" disabled={busy}>{busy ? 'Saving...' : department ? 'Save Changes' : 'Create Department'}</button></>}>
+      {error && <Alert kind="error">{error}</Alert>}
+      <form id="dept-form" className="form-stack" onSubmit={submit}>
+        <label className="field"><span>Name <span className="req">*</span></span><input value={form.name} onChange={e => set('name', e.target.value)} placeholder="Engineering" required minLength={2} maxLength={120} /></label>
+        <label className="field"><span>Description</span><input value={form.description} onChange={e => set('description', e.target.value)} placeholder="Responsible for..." /></label>
+      </form>
+    </Modal>
+  );
+}
+
+function DepartmentMembersModal({ department, orgMembers, onClose, onToast, onUpdated }: {
+  department: any;
+  orgMembers: any[];
+  onClose: () => void;
+  onToast: (msg: string) => void;
+  onUpdated: (d: any) => void;
+}) {
+  const [members, setMembers] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [addUserId, setAddUserId] = useState('');
+  const [busy, setBusy] = useState('');
+
+  async function load() {
+    setLoading(true); setError('');
+    try {
+      const res = await api('/api/v1/departments/' + department.id);
+      setMembers(res.data.members || []);
+    } catch (err: any) { setError(err.message); }
+    setLoading(false);
+  }
+  useEffect(() => { load(); }, [department.id]);
+
+  const memberIds = new Set(members.map((m: any) => m.userId));
+  const addable = orgMembers.filter(m => !memberIds.has(m.id));
+
+  async function addMember() {
+    if (!addUserId) return;
+    setBusy('add'); setError('');
+    try {
+      await api('/api/v1/departments/' + department.id + '/members', { method: 'POST', body: { userId: addUserId } });
+      const added = orgMembers.find(m => m.id === addUserId);
+      setMembers(list => [...list, { userId: addUserId, fullName: added?.fullName || addUserId, email: added?.email || '', role: added?.role || '' }]);
+      onUpdated({ ...department, memberCount: (department.memberCount || 0) + 1 });
+      setAddUserId('');
+      onToast((added?.fullName || 'User') + ' added to ' + department.name + '.');
+    } catch (err: any) { setError(err.message); }
+    setBusy('');
+  }
+
+  async function removeMember(userId: string, name: string) {
+    if (!window.confirm('Remove ' + name + ' from ' + department.name + '?')) return;
+    setBusy('rm:' + userId); setError('');
+    try {
+      await api('/api/v1/departments/' + department.id + '/members/' + userId, { method: 'DELETE' });
+      setMembers(list => list.filter((m: any) => m.userId !== userId));
+      onUpdated({ ...department, memberCount: Math.max(0, (department.memberCount || 1) - 1) });
+      onToast(name + ' removed from ' + department.name + '.');
+    } catch (err: any) { setError(err.message); }
+    setBusy('');
+  }
+
+  return (
+    <Modal title={'Members — ' + department.name} subtitle="Add or remove department members." onClose={onClose}
+      footer={<button className="btn btn-outline" onClick={onClose}>Close</button>}>
+      {error && <Alert kind="error">{error}</Alert>}
+      {addable.length > 0 && (
+        <div className="inline-form" style={{ marginBottom: 16 }}>
+          <label className="field" style={{ flex: 1 }}><span>Add member</span>
+            <select value={addUserId} onChange={e => setAddUserId(e.target.value)}>
+              <option value="">Select employee…</option>
+              {addable.map(m => <option key={m.id} value={m.id}>{m.fullName} ({roleLabel(m.role)})</option>)}
+            </select>
+          </label>
+          <button className="btn btn-primary btn-sm" disabled={!addUserId || busy === 'add'} onClick={addMember}>{busy === 'add' ? 'Adding...' : 'Add'}</button>
+        </div>
+      )}
+      {loading ? <Loading /> : members.length === 0 ? (
+        <EmptyState title="No members yet" text="Add employees to this department above." />
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr></thead>
+            <tbody>
+              {members.map((m: any) => (
+                <tr key={m.userId}>
+                  <td><strong>{m.fullName}</strong></td>
+                  <td>{m.email}</td>
+                  <td>{roleLabel(m.role)}</td>
+                  <td><button className="btn btn-outline btn-xs text-danger" disabled={busy === 'rm:' + m.userId} onClick={() => removeMember(m.userId, m.fullName)}>Remove</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Modal>
   );
 }
 

@@ -48,6 +48,8 @@ interface InventoryTabProps {
   onReqsChange: (reqs: any[]) => void;
   onReorderItem: (item: any) => void;
   onAddItem: () => void;
+  warehouses: any[];
+  onWarehousesChange: (w: any[]) => void;
 }
 
 export default function Inventory({ initialTab }: { initialTab?: string } = {}) {
@@ -56,6 +58,7 @@ export default function Inventory({ initialTab }: { initialTab?: string } = {}) 
   const canManage = ['ORG_ADMIN', 'INVENTORY_MANAGER'].includes(role);
   const [items, setItems] = useState<any[]>([]);
   const [reqs, setReqs] = useState<any[]>([]);
+  const [warehouses, setWarehouses] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
@@ -65,19 +68,24 @@ export default function Inventory({ initialTab }: { initialTab?: string } = {}) 
 
   const activeTab = initialTab || 'overview';
   const tabProps: InventoryTabProps = {
-    items, reqs, canManage,
+    items, reqs, canManage, warehouses,
     onToast: setToast,
     onItemsChange: setItems,
     onReqsChange: setReqs,
     onReorderItem: (item) => setReorderItem(item),
     onAddItem: () => setAddOpen(true),
+    onWarehousesChange: setWarehouses,
   };
 
   async function load() {
     setLoading(true); setError('');
     try {
-      const [i, r] = await Promise.all([api('/api/v1/inventory'), api('/api/v1/inventory/requisitions')]);
-      setItems(i.data); setReqs(r.data);
+      const [i, r, w] = await Promise.all([
+        api('/api/v1/inventory'),
+        api('/api/v1/inventory/requisitions'),
+        api('/api/v1/warehouses'),
+      ]);
+      setItems(i.data); setReqs(r.data); setWarehouses(w.data || []);
     } catch (err: any) { setError(err.message); }
     setLoading(false);
   }
@@ -260,10 +268,10 @@ function ReorderModal({ item, onClose, onSaved }: { item: any; onClose: () => vo
 }
 
 // ======= StockItemsTab =======
-function StockItemsTab({ items, canManage, onItemsChange, onAddItem }: InventoryTabProps) {
+function StockItemsTab({ items, canManage, onItemsChange, onAddItem, warehouses }: InventoryTabProps) {
   const [search, setSearch] = useState('');
   const [editId, setEditId] = useState<string | null>(null);
-  const [editForm, setEditForm] = useState({ name: '', unit: 'PCS', onHand: '0', reserved: '0', reorderLevel: '0' });
+  const [editForm, setEditForm] = useState({ name: '', unit: 'PCS', onHand: '0', reserved: '0', reorderLevel: '0', warehouseId: '' });
   const [editError, setEditError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -271,7 +279,7 @@ function StockItemsTab({ items, canManage, onItemsChange, onAddItem }: Inventory
 
   function startEdit(item: any) {
     setEditId(item.id);
-    setEditForm({ name: item.name, unit: item.unit, onHand: String(item.onHand), reserved: String(item.reserved), reorderLevel: String(item.reorderLevel) });
+    setEditForm({ name: item.name, unit: item.unit, onHand: String(item.onHand), reserved: String(item.reserved), reorderLevel: String(item.reorderLevel), warehouseId: item.warehouseId || '' });
     setEditError('');
   }
 
@@ -282,6 +290,7 @@ function StockItemsTab({ items, canManage, onItemsChange, onAddItem }: Inventory
       const res = await api('/api/v1/inventory/' + editId, { method: 'PATCH', body: {
         name: editForm.name, unit: editForm.unit,
         onHand: Number(editForm.onHand), reserved: Number(editForm.reserved), reorderLevel: Number(editForm.reorderLevel),
+        warehouseId: editForm.warehouseId || null,
       } });
       onItemsChange(sortItemsBySku(items.map(i => i.id === editId ? res.data : i)));
       setEditId(null);
@@ -301,14 +310,14 @@ function StockItemsTab({ items, canManage, onItemsChange, onAddItem }: Inventory
         {filtered.length === 0 ? <EmptyState title="No items" text={items.length === 0 ? 'Add your first inventory item to begin tracking stock.' : 'Try another search.'} /> : (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>SKU</th><th>Name</th><th>Unit</th><th>On Hand</th><th>Reserved</th><th>Available</th><th>Reorder At</th><th>Status</th><th></th></tr></thead>
+              <thead><tr><th>SKU</th><th>Name</th><th>Unit</th><th>On Hand</th><th>Reserved</th><th>Available</th><th>Reorder At</th><th className="hide-sm">Warehouse</th><th>Status</th><th></th></tr></thead>
               <tbody>
                 {filtered.map(i => (
                   <React.Fragment key={i.id}>
                     {editId === i.id ? (
                       <tr>
                         <td className="mono">{i.sku}</td>
-                        <td colSpan={8}>
+                        <td colSpan={9}>
                           {editError && <Alert kind="error">{editError}</Alert>}
                           <div className="inline-form" style={{ padding: '6px 0' }}>
                             <label className="field"><span>Name</span><input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} /></label>
@@ -316,6 +325,12 @@ function StockItemsTab({ items, canManage, onItemsChange, onAddItem }: Inventory
                             <label className="field"><span>On Hand</span><input type="number" min={0} value={editForm.onHand} onChange={e => setEditForm({ ...editForm, onHand: e.target.value })} /></label>
                             <label className="field"><span>Reserved</span><input type="number" min={0} value={editForm.reserved} onChange={e => setEditForm({ ...editForm, reserved: e.target.value })} /></label>
                             <label className="field"><span>Reorder Level</span><input type="number" min={0} value={editForm.reorderLevel} onChange={e => setEditForm({ ...editForm, reorderLevel: e.target.value })} /></label>
+                            <label className="field"><span>Warehouse</span>
+                              <select value={editForm.warehouseId} onChange={e => setEditForm({ ...editForm, warehouseId: e.target.value })}>
+                                <option value="">Unassigned</option>
+                                {warehouses.filter(w => w.status === 'ACTIVE').map(w => <option key={w.id} value={w.id}>{w.code} — {w.name}</option>)}
+                              </select>
+                            </label>
                             <button className="btn btn-primary btn-sm" disabled={saving} onClick={saveEdit}>{saving ? 'Saving...' : 'Save'}</button>
                             <button className="btn btn-outline btn-sm" onClick={() => setEditId(null)}>Cancel</button>
                           </div>
@@ -330,6 +345,7 @@ function StockItemsTab({ items, canManage, onItemsChange, onAddItem }: Inventory
                         <td>{i.reserved}</td>
                         <td><strong className={i.available <= 0 ? 'text-danger' : i.available <= i.reorderLevel ? 'text-warning' : 'text-success'}>{i.available}</strong></td>
                         <td>{i.reorderLevel}</td>
+                        <td className="hide-sm">{i.warehouseName || '—'}</td>
                         <td><Badge value={i.state} /></td>
                         <td>{canManage && <button className="btn btn-outline btn-xs" onClick={() => startEdit(i)}>Edit</button>}</td>
                       </tr>
@@ -445,14 +461,125 @@ function LowStockAlertsTab({ items, canManage, onReorderItem, onToast, onReqsCha
 }
 
 // ======= WarehousesTab =======
-function WarehousesTab(_props: InventoryTabProps) {
+function WarehousesTab({ warehouses, onWarehousesChange, canManage, onToast }: InventoryTabProps) {
+  const [search, setSearch] = useState('');
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<any | null>(null);
+  const [busy, setBusy] = useState('');
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return warehouses;
+    return warehouses.filter(w =>
+      w.code.toLowerCase().includes(q) || w.name.toLowerCase().includes(q) || (w.location || '').toLowerCase().includes(q)
+    );
+  }, [warehouses, search]);
+
+  async function toggleStatus(w: any) {
+    const next = w.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    if (!window.confirm(`${next === 'INACTIVE' ? 'Deactivate' : 'Reactivate'} warehouse "${w.name}"?`)) return;
+    setBusy(w.id);
+    try {
+      const res = await api('/api/v1/warehouses/' + w.id, { method: 'PATCH', body: { status: next } });
+      onWarehousesChange(warehouses.map(x => x.id === w.id ? res.data : x));
+      onToast(`Warehouse ${w.code} is now ${next === 'ACTIVE' ? 'active' : 'inactive'}.`);
+    } catch (err: any) { onToast('Error: ' + err.message); }
+    setBusy('');
+  }
+
+  function openAdd() { setEditing(null); setModalOpen(true); }
+  function openEdit(w: any) { setEditing(w); setModalOpen(true); }
+
   return (
-    <div className="panel">
-      <div className="panel-head"><div><h3>Warehouses</h3><p>Warehouse-level stock tracking</p></div></div>
-      <EmptyState
-        title="Warehouse tracking is not yet configured"
-        text="Dedicated warehouse records are planned for a future release. Stock quantities are currently tracked per item across the whole organization. Use the Stock Items tab to manage quantities."
-      />
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="toolbar">
+        <div className="toolbar-search"><Icon name="search" size={16} /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search code, name or location..." /></div>
+        <span className="toolbar-count">{filtered.length} warehouse{filtered.length === 1 ? '' : 's'}</span>
+        {canManage && <button className="btn btn-primary btn-sm" onClick={openAdd}><Icon name="plus" size={15} /> Add Warehouse</button>}
+      </div>
+      <div className="panel">
+        <div className="panel-head"><div><h3>Warehouses</h3><p>Storage locations with item counts and on-hand totals</p></div></div>
+        {filtered.length === 0 ? (
+          <EmptyState title={warehouses.length === 0 ? 'No warehouses yet' : 'No results'} text={warehouses.length === 0 ? 'Add your first warehouse to assign stock items to storage locations.' : 'Try a different search.'} action={canManage && warehouses.length === 0 ? <button className="btn btn-primary btn-sm" onClick={openAdd}>Add Warehouse</button> : undefined} />
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Code</th><th>Name</th><th className="hide-sm">Location</th><th>Items</th><th>On Hand Total</th><th>Status</th><th></th></tr></thead>
+              <tbody>
+                {filtered.map(w => (
+                  <tr key={w.id}>
+                    <td><span className="mono small">{w.code}</span></td>
+                    <td><strong>{w.name}</strong></td>
+                    <td className="hide-sm">{w.location || '—'}</td>
+                    <td>{w.itemCount ?? 0}</td>
+                    <td>{w.onHandTotal ?? 0}</td>
+                    <td><Badge value={w.status} /></td>
+                    <td>
+                      {canManage && (
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <button className="btn btn-outline btn-xs" onClick={() => openEdit(w)}>Edit</button>
+                          <button className="btn btn-outline btn-xs" disabled={busy === w.id} onClick={() => toggleStatus(w)}>
+                            {w.status === 'ACTIVE' ? 'Deactivate' : 'Reactivate'}
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+      {modalOpen && (
+        <WarehouseFormModal
+          warehouse={editing}
+          onClose={() => setModalOpen(false)}
+          onSaved={(w) => {
+            if (editing) {
+              onWarehousesChange(warehouses.map(x => x.id === w.id ? w : x));
+              onToast('Warehouse ' + w.code + ' updated.');
+            } else {
+              onWarehousesChange([...warehouses, w]);
+              onToast('Warehouse ' + w.code + ' created.');
+            }
+            setModalOpen(false);
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+function WarehouseFormModal({ warehouse, onClose, onSaved }: { warehouse: any | null; onClose: () => void; onSaved: (w: any) => void }) {
+  const [form, setForm] = useState({ code: warehouse?.code || '', name: warehouse?.name || '', location: warehouse?.location || '', notes: warehouse?.notes || '' });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k: string, v: string) => setForm(f => ({ ...f, [k]: v }));
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault(); setError(''); setBusy(true);
+    try {
+      const res = warehouse
+        ? await api('/api/v1/warehouses/' + warehouse.id, { method: 'PATCH', body: form })
+        : await api('/api/v1/warehouses', { method: 'POST', body: form });
+      onSaved(res.data);
+    } catch (err: any) { setError(err.message); }
+    setBusy(false);
+  }
+
+  return (
+    <Modal title={warehouse ? 'Edit Warehouse' : 'Add Warehouse'} subtitle={warehouse ? 'Update warehouse details.' : 'Register a new storage location.'} onClose={onClose}
+      footer={<><button className="btn btn-outline" onClick={onClose}>Cancel</button><button className="btn btn-primary" form="wh-form" type="submit" disabled={busy}>{busy ? 'Saving...' : warehouse ? 'Save Changes' : 'Add Warehouse'}</button></>}>
+      {error && <Alert kind="error">{error}</Alert>}
+      <form id="wh-form" className="form-stack" onSubmit={submit}>
+        <div className="form-grid-2">
+          <label className="field"><span>Code <span className="req">*</span></span><input value={form.code} onChange={e => set('code', e.target.value)} placeholder="WH-001" required disabled={!!warehouse} /></label>
+          <label className="field"><span>Name <span className="req">*</span></span><input value={form.name} onChange={e => set('name', e.target.value)} placeholder="Main Warehouse" required minLength={2} maxLength={120} /></label>
+        </div>
+        <label className="field"><span>Location</span><input value={form.location} onChange={e => set('location', e.target.value)} placeholder="Building A, Floor 1" /></label>
+        <label className="field"><span>Notes</span><input value={form.notes} onChange={e => set('notes', e.target.value)} placeholder="Optional notes" /></label>
+      </form>
+    </Modal>
   );
 }

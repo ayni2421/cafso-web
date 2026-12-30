@@ -194,15 +194,35 @@ export default function Dashboard() {
   }
 
   const quickActions: { label: string; icon: string; to: string; roles?: string[] }[] = [
-    { label: 'Report Fault', icon: 'alert', to: '/work-orders?new=1', roles: ['ORG_ADMIN', 'REQUESTER', 'ASSET_MANAGER', 'MAINTENANCE_MANAGER', 'DISPATCHER'] },
-    { label: isRequester ? 'My Requests' : 'Work Orders', icon: 'workorders', to: '/work-orders' },
+    // ORG_ADMIN — oversees everything, never reports faults or does field work
+    { label: 'Work Orders', icon: 'workorders', to: '/work-orders', roles: ['ORG_ADMIN'] },
     { label: 'Register Asset', icon: 'assets', to: '/assets?new=1', roles: ['ORG_ADMIN', 'ASSET_MANAGER'] },
     { label: 'Maintenance Plans', icon: 'plans', to: '/plans', roles: ['ORG_ADMIN', 'ASSET_MANAGER', 'MAINTENANCE_MANAGER'] },
-    { label: 'Check Inventory', icon: 'inventory', to: '/inventory', roles: ['ORG_ADMIN', 'INVENTORY_MANAGER'] },
-    { label: 'Contracts & SLA', icon: 'contracts', to: '/contracts', roles: ['ORG_ADMIN', 'CONTRACT_MANAGER', 'SUPERVISOR', 'MAINTENANCE_MANAGER', 'ASSET_MANAGER'] },
-    { label: 'All Assets', icon: 'assets', to: '/assets', roles: ['SUPERVISOR', 'DISPATCHER', 'INVENTORY_MANAGER', 'REQUESTER', 'MAINTENANCE_MANAGER'] },
-    { label: 'View Reports', icon: 'reports', to: '/reports', roles: ['ORG_ADMIN', 'SUPERVISOR', 'MAINTENANCE_MANAGER', 'DISPATCHER'] },
     { label: 'Manage Users', icon: 'users', to: '/admin', roles: ['ORG_ADMIN'] },
+    { label: 'View Reports', icon: 'reports', to: '/reports', roles: ['ORG_ADMIN', 'SUPERVISOR', 'MAINTENANCE_MANAGER', 'DISPATCHER'] },
+    { label: 'Contracts & SLA', icon: 'contracts', to: '/contracts', roles: ['ORG_ADMIN', 'CONTRACT_MANAGER', 'SUPERVISOR', 'MAINTENANCE_MANAGER', 'ASSET_MANAGER'] },
+    { label: 'Check Inventory', icon: 'inventory', to: '/inventory', roles: ['ORG_ADMIN', 'INVENTORY_MANAGER'] },
+    // MAINTENANCE_MANAGER — plans, schedules, monitors compliance
+    { label: 'All Work Orders', icon: 'workorders', to: '/work-orders', roles: ['MAINTENANCE_MANAGER'] },
+    { label: 'All Assets', icon: 'assets', to: '/assets', roles: ['MAINTENANCE_MANAGER', 'ASSET_MANAGER', 'SUPERVISOR', 'DISPATCHER'] },
+    // DISPATCHER — assigns and dispatches
+    { label: 'Dispatch Queue', icon: 'workorders', to: '/work-orders', roles: ['DISPATCHER'] },
+    { label: 'Work Order Calendar', icon: 'calendar', to: '/work-orders/calendar', roles: ['DISPATCHER', 'MAINTENANCE_MANAGER', 'SUPERVISOR'] },
+    // SUPERVISOR — reviews, verifies, monitors SLA
+    { label: 'Review Submissions', icon: 'check', to: '/work-orders', roles: ['SUPERVISOR'] },
+    // INVENTORY_MANAGER — stock, procurement
+    { label: 'Stock Items', icon: 'inventory', to: '/inventory/items', roles: ['INVENTORY_MANAGER'] },
+    { label: 'Purchase Orders', icon: 'file', to: '/procurement/orders', roles: ['INVENTORY_MANAGER'] },
+    { label: 'Low Stock Alerts', icon: 'alert', to: '/inventory/alerts', roles: ['INVENTORY_MANAGER'] },
+    // CONTRACT_MANAGER — contracts and SLA
+    { label: 'SLA Monitoring', icon: 'contracts', to: '/contracts/sla-monitoring', roles: ['CONTRACT_MANAGER'] },
+    { label: 'Contract Expiry', icon: 'clock', to: '/contracts/expiry', roles: ['CONTRACT_MANAGER'] },
+    // REQUESTER — only reports and tracks their own requests
+    { label: 'Report Fault', icon: 'alert', to: '/work-orders?new=1', roles: ['REQUESTER'] },
+    { label: 'My Requests', icon: 'workorders', to: '/work-orders', roles: ['REQUESTER'] },
+    // ASSET_MANAGER
+    { label: 'Asset Lifecycle', icon: 'assets', to: '/assets/lifecycle', roles: ['ASSET_MANAGER'] },
+    { label: 'Inspections', icon: 'check', to: '/assets/inspections', roles: ['ASSET_MANAGER'] },
   ].filter((a) => !a.roles || a.roles.includes(role));
 
   if (loading) return <Loading label="Loading dashboard..." />;

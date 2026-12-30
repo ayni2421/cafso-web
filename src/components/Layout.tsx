@@ -130,10 +130,11 @@ function SidebarNavItem({ item, isExpanded, onToggle, onClose }: SidebarNavItemP
 }
 
 const QUICK_CREATE_ITEMS = [
-  { label: 'New Work Order', to: '/work-orders?new=1', icon: 'workorders', roles: ['ORG_ADMIN','MAINTENANCE_MANAGER','DISPATCHER','SUPERVISOR','REQUESTER'] },
+  { label: 'New Work Order', to: '/work-orders?new=1', icon: 'workorders', roles: ['ORG_ADMIN','MAINTENANCE_MANAGER','DISPATCHER','SUPERVISOR'] },
   { label: 'Register Asset', to: '/assets?new=1', icon: 'assets', roles: ['ORG_ADMIN','ASSET_MANAGER'] },
-  { label: 'New Maintenance Request', to: '/work-orders?new=1', icon: 'plans', roles: ['ORG_ADMIN','MAINTENANCE_MANAGER','ASSET_MANAGER','REQUESTER'] },
+  { label: 'New Maintenance Plan', to: '/plans', icon: 'plans', roles: ['ORG_ADMIN','MAINTENANCE_MANAGER','ASSET_MANAGER'] },
   { label: 'New Purchase Request', to: '/procurement/requests?new=1', icon: 'inventory', roles: ['ORG_ADMIN','INVENTORY_MANAGER'] },
+  { label: 'Report Fault', to: '/work-orders?new=1', icon: 'alert', roles: ['REQUESTER'] },
 ];
 
 function QuickCreateMenu({ role, activeOrgId }: { role: string; activeOrgId: string | null }) {

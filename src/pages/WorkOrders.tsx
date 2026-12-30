@@ -905,8 +905,7 @@ export function WorkOrderDetailModal({ id, role, userId, technicians, onClose, o
                         <td><span className="mono small">{TX_TYPE_LABEL[t.transactionType] || t.transactionType}</span></td>
                         <td className={t.transactionType === 'ISSUE' ? 'text-danger' : 'text-success'}>{t.transactionType === 'ISSUE' ? '−' : '+'}{Math.abs(t.quantity)} {t.itemUnit}</td>
                         <td className="hide-sm">{t.actorName || '—'}</td>
-                        <td className="hide-sm small">{formatDateTime(t.createdAt)}</td>
-                      </tr>
+                        <td className="hide-sm small">{formatDateTime(t.createdAt)}</td>                      </tr>
                     ))}
                   </tbody>
                 </table>

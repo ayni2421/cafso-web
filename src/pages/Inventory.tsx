@@ -393,7 +393,7 @@ function StockMovementsTab({ canManage }: InventoryTabProps) {
       {transactions.length === 0 ? <EmptyState title="No movements yet" text="Stock transactions will appear here as goods are received, parts are issued and stock is adjusted." /> : (
         <div className="table-wrap">
           <table>
-            <thead><tr><th className="hide-sm">Date</th><th>SKU</th><th>Part</th><th>Type</th><th>Qty</th><th className="hide-sm">Balance after</th><th className="hide-sm">Work order</th><th className="hide-sm">By</th></tr></thead>
+            <thead><tr><th className="hide-sm">Date</th><th>SKU</th><th>Part</th><th>Type</th><th>Qty</th><th className="hide-sm">Available after</th><th className="hide-sm">Work order</th><th className="hide-sm">By</th></tr></thead>
             <tbody>
               {transactions.map(t => (
                 <tr key={t.id}>
@@ -404,7 +404,7 @@ function StockMovementsTab({ canManage }: InventoryTabProps) {
                   <td className={TX_TONE[t.transactionType] || ''}>
                     {['ISSUE', 'RESERVATION', 'TRANSFER_OUT'].includes(t.transactionType) ? '−' : '+'}{Math.abs(t.quantity)} {t.itemUnit}
                   </td>
-                  <td className="hide-sm">{t.balanceAfter}</td>
+                  <td className="hide-sm">{t.availableAfter}</td>
                   <td className="hide-sm">{t.workOrderCode ? <span className="mono small">{t.workOrderCode}</span> : '—'}</td>
                   <td className="hide-sm">{t.actorName || '—'}</td>
                 </tr>

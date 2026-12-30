@@ -97,7 +97,8 @@ export default function Inventory({ initialTab }: { initialTab?: string } = {}) 
       const res = await api('/api/v1/inventory/requisitions/' + id, { method: 'PATCH', body: { status } });
       setReqs((list) => list.map((r) => r.id === id ? res.data : r));
       setToast('Requisition is now ' + titleCase(status) + '.');
-      if (status === 'RECEIVED') {
+      if (status === 'ISSUED') {
+        // Stock changed — refresh items
         const inv = await api('/api/v1/inventory');
         setItems(inv.data);
       }
@@ -107,7 +108,7 @@ export default function Inventory({ initialTab }: { initialTab?: string } = {}) 
 
   const low = items.filter((i) => i.state === 'LOW').length;
   const out = items.filter((i) => i.state === 'OUT').length;
-  const openReqs = reqs.filter((r) => ['REQUESTED', 'APPROVED', 'ORDERED'].includes(r.status)).length;
+  const openReqs = reqs.filter((r) => ['REQUESTED', 'APPROVED'].includes(r.status)).length;
 
   return (
     <div className="page">
@@ -185,10 +186,9 @@ export default function Inventory({ initialTab }: { initialTab?: string } = {}) 
                     <button className="btn btn-outline btn-xs" disabled={busy === r.id} onClick={() => setReqStatus(r.id, 'REJECTED')}>Reject</button>
                   </>}
                   {canManage && r.status === 'APPROVED' && <>
-                    <button className="btn btn-primary btn-xs" disabled={busy === r.id} onClick={() => setReqStatus(r.id, 'ORDERED')}>Mark Ordered</button>
+                    <button className="btn btn-teal btn-xs" disabled={busy === r.id} onClick={() => setReqStatus(r.id, 'ISSUED')}>Issue Parts</button>
                     <button className="btn btn-outline btn-xs" disabled={busy === r.id} onClick={() => setReqStatus(r.id, 'REJECTED')}>Reject</button>
                   </>}
-                  {canManage && r.status === 'ORDERED' && <button className="btn btn-teal btn-xs" disabled={busy === r.id} onClick={() => setReqStatus(r.id, 'RECEIVED')}>Mark Received</button>}
                 </div>
               </div>
             ))}
@@ -362,25 +362,51 @@ function StockItemsTab({ items, canManage, onItemsChange, onAddItem, warehouses 
 }
 
 // ======= StockMovementsTab =======
-function StockMovementsTab({ reqs }: InventoryTabProps) {
-  const sorted = useMemo(() => sortReqsByDateDesc(reqs), [reqs]);
+function StockMovementsTab({ canManage }: InventoryTabProps) {
+  const [transactions, setTransactions] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    setLoading(true);
+    api('/api/v1/inventory/transactions?limit=200')
+      .then(r => { setTransactions(r.data || []); setLoading(false); })
+      .catch((err: any) => { setError(err.message); setLoading(false); });
+  }, []);
+
+  const TX_LABEL: Record<string, string> = {
+    RECEIPT: 'Receipt', RESERVATION: 'Reserved', RESERVATION_RELEASE: 'Reservation released',
+    ISSUE: 'Issued', RETURN: 'Returned', ADJUSTMENT: 'Adjustment',
+    TRANSFER_IN: 'Transfer in', TRANSFER_OUT: 'Transfer out',
+  };
+  const TX_TONE: Record<string, string> = {
+    RECEIPT: 'text-success', ISSUE: 'text-danger', RETURN: 'text-success',
+    RESERVATION: 'text-warning', RESERVATION_RELEASE: 'text-success',
+    ADJUSTMENT: '', TRANSFER_IN: 'text-success', TRANSFER_OUT: 'text-danger',
+  };
+
+  if (loading) return <Loading />;
   return (
     <div className="panel">
-      <div className="panel-head"><div><h3>Stock Movements</h3><p>Requisition history showing all stock requests and their outcomes</p></div></div>
-      {sorted.length === 0 ? <EmptyState title="No movement history" text="No requisitions have been recorded yet." /> : (
+      <div className="panel-head"><div><h3>Stock Movements</h3><p>Complete inventory transaction ledger — every stock movement recorded</p></div></div>
+      {error && <Alert kind="error">{error}</Alert>}
+      {transactions.length === 0 ? <EmptyState title="No movements yet" text="Stock transactions will appear here as goods are received, parts are issued and stock is adjusted." /> : (
         <div className="table-wrap">
           <table>
-            <thead><tr><th className="hide-sm">Date</th><th>SKU</th><th>Item</th><th>Qty</th><th className="hide-sm">Unit</th><th>Status</th><th className="hide-sm">Requested By</th></tr></thead>
+            <thead><tr><th className="hide-sm">Date</th><th>SKU</th><th>Part</th><th>Type</th><th>Qty</th><th className="hide-sm">Balance after</th><th className="hide-sm">Work order</th><th className="hide-sm">By</th></tr></thead>
             <tbody>
-              {sorted.map(r => (
-                <tr key={r.id}>
-                  <td className="hide-sm small">{formatDateTime(r.createdAt)}</td>
-                  <td className="mono">{r.itemSku}</td>
-                  <td><strong>{r.itemName}</strong></td>
-                  <td>{r.quantity}</td>
-                  <td className="hide-sm">{r.itemUnit}</td>
-                  <td><Badge value={r.status} /></td>
-                  <td className="hide-sm">{r.requestedBy || '—'}</td>
+              {transactions.map(t => (
+                <tr key={t.id}>
+                  <td className="hide-sm small">{formatDateTime(t.createdAt)}</td>
+                  <td className="mono small">{t.itemSku}</td>
+                  <td><strong>{t.itemName}</strong></td>
+                  <td><span className="small">{TX_LABEL[t.transactionType] || t.transactionType}</span></td>
+                  <td className={TX_TONE[t.transactionType] || ''}>
+                    {['ISSUE', 'RESERVATION', 'TRANSFER_OUT'].includes(t.transactionType) ? '−' : '+'}{Math.abs(t.quantity)} {t.itemUnit}
+                  </td>
+                  <td className="hide-sm">{t.balanceAfter}</td>
+                  <td className="hide-sm">{t.workOrderCode ? <span className="mono small">{t.workOrderCode}</span> : '—'}</td>
+                  <td className="hide-sm">{t.actorName || '—'}</td>
                 </tr>
               ))}
             </tbody>

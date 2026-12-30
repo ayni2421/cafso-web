@@ -747,6 +747,12 @@ export function WorkOrderDetailModal({ id, role, userId, technicians, onClose, o
   const [note, setNote] = useState('');
   const [submitForm, setSubmitForm] = useState({ diagnosis: '', workPerformed: '', partsUsed: '', evidence: '' });
   const [evidencePreview, setEvidencePreview] = useState('');
+  const [inventoryItems, setInventoryItems] = useState<any[]>([]);
+  const [partItemId, setPartItemId] = useState('');
+  const [partQty, setPartQty] = useState('1');
+  const [partNote, setPartNote] = useState('');
+  const [partsError, setPartsError] = useState('');
+  const [partsBusy, setPartsBusy] = useState(false);
 
   async function load() {
     setLoading(true); setError('');
@@ -758,6 +764,13 @@ export function WorkOrderDetailModal({ id, role, userId, technicians, onClose, o
   }
   useEffect(() => { load(); }, [id]);
 
+  // Technicians and inventory managers need the catalog to request parts
+  const canRequestParts = ['TECHNICIAN', 'ORG_ADMIN', 'INVENTORY_MANAGER', 'MAINTENANCE_MANAGER'].includes(role);
+  useEffect(() => {
+    if (!canRequestParts) return;
+    api('/api/v1/inventory').then(r => setInventoryItems(r.data || [])).catch(() => {});
+  }, [canRequestParts]);
+
   async function action(path: string, body: any, successMessage?: string) {
     setBusy(path); setError('');
     try {
@@ -768,6 +781,18 @@ export function WorkOrderDetailModal({ id, role, userId, technicians, onClose, o
       onUpdated(res.data, successMessage || res.message || 'Work order updated.');
     } catch (err: any) { setError(err.message); }
     setBusy('');
+  }
+
+  async function requestPart(e: React.FormEvent) {
+    e.preventDefault(); setPartsError(''); setPartsBusy(true);
+    try {
+      await api('/api/v1/work-orders/' + id + '/parts-requests', {
+        method: 'POST', body: { itemId: partItemId, quantity: Number(partQty), notes: partNote || undefined },
+      });
+      setPartItemId(''); setPartQty('1'); setPartNote('');
+      await load(); // refresh to show new request
+    } catch (err: any) { setPartsError(err.message); }
+    setPartsBusy(false);
   }
 
   async function evidenceFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -785,6 +810,12 @@ export function WorkOrderDetailModal({ id, role, userId, technicians, onClose, o
   const isReviewer = role === 'ORG_ADMIN' || role === 'SUPERVISOR';
   const isAssignedTech = role === 'TECHNICIAN' && wo?.assignedTechnicianId === userId;
   const canHoldSla = ['ORG_ADMIN', 'SUPERVISOR', 'MAINTENANCE_MANAGER', 'CONTRACT_MANAGER'].includes(role) && Boolean(wo?.contractId) && wo?.status !== 'COMPLETED';
+
+  const TX_TYPE_LABEL: Record<string, string> = {
+    RECEIPT: 'Receipt', RESERVATION: 'Reserved', RESERVATION_RELEASE: 'Reservation released',
+    ISSUE: 'Issued', RETURN: 'Returned', ADJUSTMENT: 'Adjustment',
+    TRANSFER_IN: 'Transfer in', TRANSFER_OUT: 'Transfer out',
+  };
 
   return (
     <Modal title={wo ? wo.code + ' · ' + wo.title : 'Work Order'} subtitle={wo ? (wo.assetName || 'No asset') + ' · ' + (wo.location || 'No location') : 'Loading...'} onClose={onClose} wide>
@@ -809,12 +840,86 @@ export function WorkOrderDetailModal({ id, role, userId, technicians, onClose, o
             <div><span>Completed</span><strong>{wo.completedAt ? formatDateTime(wo.completedAt) : '—'}</strong></div>
           </div>
 
+          {/* ── Parts requests ── */}
+          <div className="sub-card">
+            <h4>Spare parts</h4>
+            {wo.partsRequests && wo.partsRequests.length > 0 ? (
+              <div className="table-wrap" style={{ marginBottom: canRequestParts && wo.status !== 'COMPLETED' ? 12 : 0 }}>
+                <table>
+                  <thead><tr><th>SKU</th><th>Part</th><th>Qty</th><th>Status</th><th className="hide-sm">Requested by</th><th className="hide-sm">Issued</th></tr></thead>
+                  <tbody>
+                    {wo.partsRequests.map((r: any) => (
+                      <tr key={r.id}>
+                        <td className="mono small">{r.itemSku}</td>
+                        <td><strong>{r.itemName}</strong>{r.notes && <div className="muted small">{r.notes}</div>}</td>
+                        <td>{r.quantity} {r.itemUnit}</td>
+                        <td><Badge value={r.status} /></td>
+                        <td className="hide-sm">{r.requestedBy || '—'}</td>
+                        <td className="hide-sm">{r.issuedAt ? formatDateTime(r.issuedAt) : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="muted small" style={{ marginBottom: canRequestParts && wo.status !== 'COMPLETED' ? 12 : 0 }}>No parts requested for this work order.</div>
+            )}
+
+            {canRequestParts && wo.status !== 'COMPLETED' && (
+              <form className="inline-form" onSubmit={requestPart}>
+                {partsError && <Alert kind="error">{partsError}</Alert>}
+                <label className="field" style={{ flex: 2 }}>
+                  <span>Part</span>
+                  <select value={partItemId} onChange={e => setPartItemId(e.target.value)} required>
+                    <option value="">Select item...</option>
+                    {inventoryItems.map((i: any) => (
+                      <option key={i.id} value={i.id}>{i.sku} — {i.name} ({i.available} {i.unit} available)</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field" style={{ flex: '0 0 80px' }}>
+                  <span>Qty</span>
+                  <input type="number" min={1} value={partQty} onChange={e => setPartQty(e.target.value)} required />
+                </label>
+                <label className="field" style={{ flex: 2 }}>
+                  <span>Note</span>
+                  <input value={partNote} onChange={e => setPartNote(e.target.value)} placeholder="Optional note" />
+                </label>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={partsBusy || !partItemId}>{partsBusy ? 'Requesting...' : 'Request Part'}</button>
+              </form>
+            )}
+          </div>
+
+          {/* ── Inventory transactions ── */}
+          {wo.inventoryTransactions && wo.inventoryTransactions.length > 0 && (
+            <div className="sub-card">
+              <h4>Inventory transactions</h4>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>SKU</th><th>Part</th><th>Type</th><th>Qty</th><th className="hide-sm">By</th><th className="hide-sm">When</th></tr></thead>
+                  <tbody>
+                    {wo.inventoryTransactions.map((t: any) => (
+                      <tr key={t.id}>
+                        <td className="mono small">{t.itemSku}</td>
+                        <td>{t.itemName}</td>
+                        <td><span className="mono small">{TX_TYPE_LABEL[t.transactionType] || t.transactionType}</span></td>
+                        <td className={t.transactionType === 'ISSUE' ? 'text-danger' : 'text-success'}>{t.transactionType === 'ISSUE' ? '−' : '+'}{Math.abs(t.quantity)} {t.itemUnit}</td>
+                        <td className="hide-sm">{t.actorName || '—'}</td>
+                        <td className="hide-sm small">{formatDateTime(t.createdAt)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {(wo.diagnosis || wo.workPerformed || wo.partsUsed || wo.reviewNote) && (
             <div className="sub-card">
               <h4>Work report</h4>
               {wo.diagnosis && <p><strong>Diagnosis:</strong> {wo.diagnosis}</p>}
               {wo.workPerformed && <p><strong>Work performed:</strong> {wo.workPerformed}</p>}
-              {wo.partsUsed && <p><strong>Parts used:</strong> {wo.partsUsed}</p>}
+              {wo.partsUsed && <p><strong>Parts used (notes):</strong> {wo.partsUsed}</p>}
               {wo.reviewNote && <p><strong>Supervisor note:</strong> {wo.reviewNote}</p>}
               {wo.hasEvidence && <div style={{ marginTop: 10 }}><div className="muted small" style={{ marginBottom: 4 }}>Evidence photo</div><EvidenceImage woId={wo.id} /></div>}
             </div>
@@ -876,7 +981,7 @@ export function WorkOrderDetailModal({ id, role, userId, technicians, onClose, o
               <div className="form-stack">
                 <label className="field"><span>Diagnosis</span><input value={submitForm.diagnosis} onChange={(e) => setSubmitForm({ ...submitForm, diagnosis: e.target.value })} placeholder="Cause of the fault" /></label>
                 <label className="field"><span>Work performed <span className="req">*</span></span><textarea rows={3} value={submitForm.workPerformed} onChange={(e) => setSubmitForm({ ...submitForm, workPerformed: e.target.value })} placeholder="Describe work done..." /></label>
-                <label className="field"><span>Parts used</span><input value={submitForm.partsUsed} onChange={(e) => setSubmitForm({ ...submitForm, partsUsed: e.target.value })} placeholder="e.g. Seal kit x1" /></label>
+                <label className="field"><span>Parts used (notes)</span><input value={submitForm.partsUsed} onChange={(e) => setSubmitForm({ ...submitForm, partsUsed: e.target.value })} placeholder="e.g. Seal kit x1 (use the parts request section above for tracked issuance)" /></label>
                 <div className="photo-picker">
                   <div className="photo-preview" style={{ width: 64, height: 64 }}>{evidencePreview ? <img src={evidencePreview} alt="Evidence preview" /> : <Icon name="image" size={22} />}</div>
                   <div>

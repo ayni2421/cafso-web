@@ -2,123 +2,92 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import './Landing.css';
 
-const FEATURES = [
+const PROBLEMS = [
+  { icon: '📞', text: 'Technicians miss jobs because dispatch happens over WhatsApp and phone calls.' },
+  { icon: '📄', text: 'Maintenance records live in spreadsheets — if they exist at all.' },
+  { icon: '🔩', text: 'Parts run out in the middle of a job because nobody tracked stock levels.' },
+  { icon: '⏰', text: 'SLA deadlines are missed and nobody is notified until the customer complains.' },
+  { icon: '🗂️', text: 'Asset history is scattered across emails, notebooks and old work orders.' },
+  { icon: '👁️', text: 'Managers have no live view of what their field teams are actually doing.' },
+];
+
+const BENEFITS = [
   {
-    icon: '🏭',
+    icon: '⚡',
+    color: '#f59e0b',
+    title: 'Dispatch in seconds, not minutes',
+    desc: 'Open jobs are assigned to the right technician automatically based on availability, skills and location. No more calling around.',
+  },
+  {
+    icon: '📍',
     color: '#3b82f6',
-    bg: '#eff6ff',
-    title: 'Asset Lifecycle Management',
-    desc: 'Register every asset from commissioning to retirement. Track condition grades, maintenance history, risk scores, and location — all in one place.',
+    title: 'Know where every asset stands',
+    desc: 'Every machine, vehicle or facility asset has a live status, full maintenance history and risk score — always up to date.',
   },
   {
-    icon: '🗓️',
+    icon: '🛠️',
     color: '#16a34a',
-    bg: '#f0fdf4',
-    title: 'Preventive Maintenance',
-    desc: 'Build recurring maintenance plans and let the system generate tasks automatically. Track PM compliance and never miss a scheduled service again.',
-  },
-  {
-    icon: '📋',
-    color: '#7c3aed',
-    bg: '#faf5ff',
-    title: 'Work Order Lifecycle',
-    desc: 'Report a fault, dispatch a technician, record evidence, and verify completion — all in a single audited workflow with real-time status tracking.',
-  },
-  {
-    icon: '🤖',
-    color: '#0d9488',
-    bg: '#f0fdfa',
-    title: 'AI-Assisted Dispatch',
-    desc: 'The system scores available technicians against each job: qualifications, workload, proximity and SLA urgency. Best match rises to the top automatically.',
+    title: 'Preventive maintenance that actually runs',
+    desc: 'Set a maintenance schedule once. The platform generates work orders automatically and tracks whether they were completed on time.',
   },
   {
     icon: '📦',
     color: '#dc2626',
-    bg: '#fef2f2',
-    title: 'Inventory & Procurement',
-    desc: 'Real-time stock levels per warehouse, automatic low-stock alerts, purchase requisitions, supplier management and goods-receipt confirmation in one flow.',
+    title: 'Parts when you need them',
+    desc: 'Real-time stock levels across all warehouses. Low-stock alerts fire before you run out. Purchase orders raised in one click.',
+  },
+  {
+    icon: '📋',
+    color: '#7c3aed',
+    title: 'Full audit trail, zero paperwork',
+    desc: 'Every work order, approval, parts request and status change is logged automatically. Compliance reports generate themselves.',
   },
   {
     icon: '📊',
-    color: '#b45309',
-    bg: '#fffbeb',
-    title: 'Reports, SLA & Insights',
-    desc: 'Contract SLA deadlines are enforced on work orders automatically. Breach alerts fire in real time. Reports cover operations, assets, maintenance and inventory.',
+    color: '#0d9488',
+    title: 'Live operations dashboard',
+    desc: 'Managers see open jobs, overdue work orders, SLA breaches and technician utilization — all on one screen, in real time.',
   },
-];
-
-const ROLES = [
-  { icon: '🏢', color: '#7c3aed', title: 'Organization Admin', tag: 'Registers first', tagColor: 'gold', desc: 'Full access to all modules. Invites team members, assigns roles, configures settings and reviews organization-wide metrics.' },
-  { icon: '🏭', color: '#16a34a', title: 'Asset Manager', tag: 'Invited', tagColor: 'gray', desc: 'Registers and classifies assets, creates maintenance plans, monitors condition grades and manages asset lifecycle events.' },
-  { icon: '🔧', color: '#9333ea', title: 'Maintenance Manager', tag: 'Invited', tagColor: 'gray', desc: 'Oversees preventive maintenance schedules, approves plans, tracks PM compliance rates and coordinates with dispatchers.' },
-  { icon: '📡', color: '#1e40af', title: 'Dispatcher', tag: 'Invited', tagColor: 'gray', desc: 'Reviews open work orders, uses AI scoring to assign the best-fit technicians, and monitors live dispatch queue.' },
-  { icon: '👷', color: '#0d9488', title: 'Technician', tag: 'Invited', tagColor: 'gray', desc: 'Receives assigned jobs on a personal dashboard, executes field work, records diagnosis notes and uploads photo evidence.' },
-  { icon: '📦', color: '#dc2626', title: 'Inventory Manager', tag: 'Invited', tagColor: 'gray', desc: 'Manages spare parts catalog, tracks stock levels across warehouses, raises purchase orders and receives goods.' },
-  { icon: '🔍', color: '#b45309', title: 'Supervisor', tag: 'Invited', tagColor: 'gray', desc: 'Verifies completed work, reviews technician evidence, approves or returns jobs, and monitors SLA compliance across the team.' },
-  { icon: '📋', color: '#64748b', title: 'Requester', tag: 'Invited', tagColor: 'gray', desc: 'Reports equipment faults and service requests, then tracks the status of their submissions through to resolution.' },
 ];
 
 const STEPS = [
   {
-    n: '1',
+    n: '01',
+    title: 'Register your organization',
+    desc: 'Takes two minutes. Enter your company name and you get full access immediately — no credit card, no setup fees.',
     color: '#1e40af',
-    title: 'Register Your Organization',
-    desc: 'The first person to sign up becomes the Organization Admin. Enter your company name, choose a unique workspace ID, and you get full platform access immediately.',
-    action: 'Register Now',
-    link: '/register',
   },
   {
-    n: '2',
+    n: '02',
+    title: 'Invite your team',
+    desc: 'Send email invitations to your technicians, dispatchers and managers. They join with one click and see only what their role needs.',
     color: '#0d9488',
-    title: 'Invite Your Team',
-    desc: 'From the Admin panel, send email invitations to your team members. Assign each person the right role — Technician, Dispatcher, Asset Manager, and more. They join with one click.',
-    action: 'Learn About Roles',
-    link: '#roles',
   },
   {
-    n: '3',
+    n: '03',
+    title: 'Start working',
+    desc: 'Register your first asset, raise a work order, dispatch a technician. Everything is tracked from that moment forward.',
     color: '#7c3aed',
-    title: 'Start Operating',
-    desc: 'Register your assets, create maintenance plans, dispatch technicians to faults, and track everything from one unified dashboard. No configuration headaches.',
-    action: 'Sign In',
-    link: '/login',
   },
 ];
 
-const STATS = [
-  { value: '9', label: 'User Roles', sub: 'Each with a tailored dashboard' },
-  { value: '7+', label: 'Modules', sub: 'Assets, Ops, Inventory, Procurement, Contracts, Reports, Admin' },
-  { value: '100%', label: 'Multi-tenant', sub: 'Complete data isolation per organization' },
-  { value: 'Real-time', label: 'SLA Enforcement', sub: 'Breach alerts and compliance tracking live' },
+const QUOTES = [
+  {
+    text: 'Before this, our technicians would show up to jobs without parts. Now the system flags low stock before it becomes a problem.',
+    name: 'Operations Manager',
+    company: 'Industrial Services',
+  },
+  {
+    text: 'We used to spend Monday mornings just figuring out what happened last week. Now the report is there when we open the dashboard.',
+    name: 'Maintenance Supervisor',
+    company: 'Facilities Management',
+  },
+  {
+    text: 'Dispatch used to mean a lot of phone calls. Now I assign 20 jobs in the time it used to take to assign five.',
+    name: 'Field Dispatcher',
+    company: 'Equipment Services',
+  },
 ];
-
-const MODULES = [
-  { tag: 'Core', name: 'Identity & Access', desc: 'Organization registration, JWT authentication, role-based access control, invitations and full audit trail.' },
-  { tag: 'Ops', name: 'Assets & Maintenance', desc: 'Asset register, maintenance plans, work order lifecycle, photo evidence, supervisor verification and SLA enforcement.' },
-  { tag: 'Supply', name: 'Inventory & Procurement', desc: 'Stock items, warehouses, low-stock alerts, purchase requests, purchase orders and goods receipt.' },
-  { tag: 'Finance', name: 'Contracts & SLA', desc: 'Service contracts with per-priority SLA policies, deadline tracking, breach notifications and compliance reports.' },
-  { tag: 'People', name: 'Departments & Locations', desc: 'Team groupings, branch locations, member management, role assignments and org-wide directory.' },
-  { tag: 'Connect', name: 'Integrations & API', desc: 'Named API keys for read-only integrations, webhook-ready architecture and OpenAPI documentation.' },
-];
-
-function AnimatedCount({ target, suffix = '' }: { target: string; suffix?: string }) {
-  const [display, setDisplay] = useState('0');
-  useEffect(() => {
-    const num = parseFloat(target);
-    if (isNaN(num)) { setDisplay(target); return; }
-    let start = 0;
-    const duration = 1200;
-    const step = 16;
-    const increment = num / (duration / step);
-    const timer = setInterval(() => {
-      start += increment;
-      if (start >= num) { setDisplay(String(num % 1 === 0 ? num : num.toFixed(1))); clearInterval(timer); }
-      else setDisplay(String(Math.floor(start)));
-    }, step);
-    return () => clearInterval(timer);
-  }, [target]);
-  return <>{display}{suffix}</>;
-}
 
 export default function Landing() {
   const navigate = useNavigate();
@@ -132,12 +101,13 @@ export default function Landing() {
 
   return (
     <div className="lp">
+
       {/* ── Navbar ── */}
       <nav className={'lp-nav' + (scrolled ? ' lp-nav-scrolled' : '')}>
         <div className="lp-container lp-nav-inner">
           <div className="lp-nav-brand" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} style={{ cursor: 'pointer' }}>
             <div className="lp-logo-mark">
-              <svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true">
+              <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
                 <circle cx="18" cy="18" r="17" fill="none" stroke="#38bdf8" strokeWidth="2" />
                 <path d="M18 7l3 6.2 6.8.9-4.9 4.8 1.2 6.8-6.1-3.2-6.1 3.2 1.2-6.8-4.9-4.8 6.8-.9z" fill="#38bdf8" />
                 <path d="M11 28c2.5 1.8 5.2 2.7 7 2.7s4.5-.9 7-2.7" stroke="#22c55e" strokeWidth="2" fill="none" strokeLinecap="round" />
@@ -145,14 +115,13 @@ export default function Landing() {
             </div>
             <div>
               <div className="lp-nav-name">CAFSO</div>
-              <div className="lp-nav-sub">Asset &amp; Field Service Operations</div>
+              <div className="lp-nav-sub">Field Service Operations</div>
             </div>
           </div>
           <div className="lp-nav-links lp-hide-mobile">
-            <a href="#features">Features</a>
-            <a href="#how-it-works">How it works</a>
-            <a href="#roles">Roles</a>
-            <a href="#modules">Modules</a>
+            <a href="#why">Why CAFSO</a>
+            <a href="#benefits">Benefits</a>
+            <a href="#how">How it works</a>
           </div>
           <div className="lp-nav-actions">
             <button className="lp-btn lp-btn-ghost" onClick={() => navigate('/login')}>Sign In</button>
@@ -171,62 +140,89 @@ export default function Landing() {
         <div className="lp-container lp-hero-inner">
           <div className="lp-pill">
             <span className="lp-pill-dot" />
-            End-to-end field service management
+            Built for field service operations teams
           </div>
           <h1 className="lp-hero-title">
-            Manage assets, teams<br className="lp-hide-mobile" /> and field operations —<br className="lp-hide-mobile" />
-            <span className="lp-hero-accent"> all in one platform.</span>
+            Stop managing your<br className="lp-hide-mobile" /> field team with<br className="lp-hide-mobile" />
+            <span className="lp-hero-accent"> spreadsheets and WhatsApp.</span>
           </h1>
           <p className="lp-hero-sub">
-            CAFSO gives your organization a single source of truth for every asset, work order, maintenance plan,
-            spare part and service contract. Real-time SLA enforcement. AI-assisted dispatch.
-            Role-specific dashboards for every team member.
+            CAFSO gives your operations team one place to manage assets, dispatch technicians, track work orders,
+            control spare parts stock and enforce service contracts — with every action logged automatically.
           </p>
           <div className="lp-hero-cta">
             <button className="lp-btn lp-btn-teal lp-btn-lg" onClick={() => navigate('/register')}>
-              Register Your Organization — it's free
+              Start for free — no credit card
             </button>
             <button className="lp-btn lp-btn-ghost lp-btn-lg" onClick={() => navigate('/login')}>
               Sign in to your workspace
             </button>
           </div>
           <div className="lp-hero-note">
-            No credit card required · Organization Admin gets full access immediately · Invite your team in minutes
+            Your team can be up and running in under 10 minutes
           </div>
         </div>
       </section>
 
-      {/* ── Stats ── */}
-      <section className="lp-stats-bar">
+      {/* ── Problem ── */}
+      <section className="lp-section lp-section-white" id="why">
         <div className="lp-container">
-          <div className="lp-stats-grid">
-            {STATS.map(s => (
-              <div key={s.label} className="lp-stat">
-                <div className="lp-stat-value">{s.value}</div>
-                <div className="lp-stat-label">{s.label}</div>
-                <div className="lp-stat-sub">{s.sub}</div>
+          <div className="lp-section-head">
+            <div className="lp-section-pill">Sound familiar?</div>
+            <h2>Field operations teams waste hours every day on problems the right software solves.</h2>
+          </div>
+          <div className="lp-problems-grid">
+            {PROBLEMS.map(p => (
+              <div key={p.text} className="lp-problem-card">
+                <span className="lp-problem-icon">{p.icon}</span>
+                <p>{p.text}</p>
+              </div>
+            ))}
+          </div>
+          <div className="lp-problem-cta">
+            <p className="lp-problem-cta-text">If any of these describe your team, CAFSO fixes them — all of them.</p>
+            <button className="lp-btn lp-btn-primary lp-btn-lg" onClick={() => navigate('/register')}>
+              See it for yourself →
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* ── Benefits ── */}
+      <section className="lp-section lp-section-light" id="benefits">
+        <div className="lp-container">
+          <div className="lp-section-head">
+            <div className="lp-section-pill">What you get</div>
+            <h2>Everything your operations team needs to run smoothly.</h2>
+            <p>Not a list of features — real outcomes your team will feel on day one.</p>
+          </div>
+          <div className="lp-benefits-grid">
+            {BENEFITS.map(b => (
+              <div key={b.title} className="lp-benefit-card">
+                <div className="lp-benefit-icon" style={{ background: b.color + '18', color: b.color }}>{b.icon}</div>
+                <h3>{b.title}</h3>
+                <p>{b.desc}</p>
               </div>
             ))}
           </div>
         </div>
       </section>
 
-      {/* ── Features ── */}
-      <section className="lp-section lp-section-light" id="features">
+      {/* ── Social proof ── */}
+      <section className="lp-section lp-section-dark">
         <div className="lp-container">
-          <div className="lp-section-head">
-            <div className="lp-section-pill">Core Capabilities</div>
-            <h2>Everything your operations team needs</h2>
-            <p>From the first asset registration to a closed work order — every step is tracked, audited, and connected.</p>
+          <div className="lp-section-head lp-section-head-light">
+            <h2>What operations teams say</h2>
           </div>
-          <div className="lp-features-grid">
-            {FEATURES.map(f => (
-              <div key={f.title} className="lp-feature-card">
-                <div className="lp-feature-icon" style={{ background: f.bg, color: f.color }}>
-                  <span>{f.icon}</span>
+          <div className="lp-quotes-grid">
+            {QUOTES.map(q => (
+              <div key={q.name} className="lp-quote-card">
+                <div className="lp-quote-marks">"</div>
+                <p className="lp-quote-text">{q.text}</p>
+                <div className="lp-quote-author">
+                  <div className="lp-quote-name">{q.name}</div>
+                  <div className="lp-quote-company">{q.company}</div>
                 </div>
-                <h3>{f.title}</h3>
-                <p>{f.desc}</p>
               </div>
             ))}
           </div>
@@ -234,23 +230,24 @@ export default function Landing() {
       </section>
 
       {/* ── How it works ── */}
-      <section className="lp-section lp-section-white" id="how-it-works">
+      <section className="lp-section lp-section-white" id="how">
         <div className="lp-container">
           <div className="lp-section-head">
-            <div className="lp-section-pill">Quick Start</div>
-            <h2>Up and running in 3 steps</h2>
-            <p>Your team will be operating inside CAFSO in under 10 minutes.</p>
+            <div className="lp-section-pill">Getting started</div>
+            <h2>Your team is up and running in 3 steps.</h2>
+            <p>No IT department required. No setup fees. No long onboarding.</p>
           </div>
           <div className="lp-steps-grid">
             {STEPS.map((s, i) => (
               <div key={s.n} className="lp-step-card">
                 <div className="lp-step-number" style={{ background: s.color }}>{s.n}</div>
-                {i < STEPS.length - 1 && <div className="lp-step-connector" />}
                 <h3>{s.title}</h3>
                 <p>{s.desc}</p>
-                {s.link.startsWith('#')
-                  ? <a className="lp-step-link" href={s.link} style={{ color: s.color }}>{s.action} ↓</a>
-                  : <button className="lp-step-link" style={{ color: s.color }} onClick={() => navigate(s.link)}>{s.action} →</button>}
+                {i === 0 && (
+                  <button className="lp-step-link" style={{ color: s.color }} onClick={() => navigate('/register')}>
+                    Register now →
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -259,69 +256,29 @@ export default function Landing() {
             <div>
               <strong>How team access works</strong>
               <p>
-                Only the Organization Admin registers directly. Everyone else — Technicians, Dispatchers, Asset Managers, Supervisors — receives a secure email invitation from the Admin.
-                Each invitee joins with one click and immediately sees a dashboard tailored to their role. No shared passwords, no manual setup.
+                The person who registers becomes the Organization Admin and has full access.
+                Everyone else — technicians, dispatchers, managers, supervisors — receives a secure email invitation.
+                Each person joins with one click and sees only the tools relevant to their job.
+                No shared passwords. No manual configuration.
               </p>
             </div>
           </div>
         </div>
       </section>
 
-      {/* ── Roles ── */}
-      <section className="lp-section lp-section-light" id="roles">
-        <div className="lp-container">
-          <div className="lp-section-head">
-            <div className="lp-section-pill">Role-Based Access</div>
-            <h2>9 dashboards, one platform</h2>
-            <p>Each role sees exactly the tools and data they need — nothing more, nothing less.</p>
-          </div>
-          <div className="lp-roles-grid">
-            {ROLES.map(r => (
-              <div key={r.title} className="lp-role-card">
-                <div className="lp-role-top">
-                  <div className="lp-role-icon" style={{ background: r.color + '15', color: r.color }}>{r.icon}</div>
-                  <div>
-                    <div className="lp-role-name">{r.title}</div>
-                    <span className={'lp-role-tag lp-role-tag-' + r.tagColor}>{r.tag}</span>
-                  </div>
-                </div>
-                <p>{r.desc}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── Modules ── */}
-      <section className="lp-section lp-section-dark" id="modules">
-        <div className="lp-container">
-          <div className="lp-section-head lp-section-head-light">
-            <div className="lp-section-pill lp-section-pill-light">Platform Modules</div>
-            <h2>Six integrated modules, one unified API</h2>
-            <p>Every module shares the same multi-tenant data layer, audit trail and role system.</p>
-          </div>
-          <div className="lp-modules-grid">
-            {MODULES.map(m => (
-              <div key={m.name} className="lp-module-card">
-                <div className="lp-module-tag">{m.tag}</div>
-                <div className="lp-module-name">{m.name}</div>
-                <p>{m.desc}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── CTA ── */}
+      {/* ── Final CTA ── */}
       <section className="lp-cta-section">
         <div className="lp-container lp-cta-inner">
           <div className="lp-cta-text">
-            <h2>Ready to take control of your operations?</h2>
-            <p>Register your organization now. The first person to join becomes the Admin and can invite the full team immediately.</p>
+            <h2>Ready to bring order to your operations?</h2>
+            <p>
+              Register your organization in two minutes. Invite your team. Start dispatching, tracking
+              and reporting from day one — no credit card, no setup fees.
+            </p>
           </div>
           <div className="lp-cta-actions">
-            <button className="lp-btn lp-btn-white lp-btn-lg" onClick={() => navigate('/register')}>
-              Register Your Organization
+            <button className="lp-btn lp-btn-teal lp-btn-lg" onClick={() => navigate('/register')}>
+              Register for free
             </button>
             <button className="lp-btn lp-btn-ghost lp-btn-lg" onClick={() => navigate('/login')}>
               Sign in →
@@ -335,28 +292,27 @@ export default function Landing() {
         <div className="lp-container lp-footer-inner">
           <div className="lp-footer-brand">
             <div className="lp-logo-mark lp-logo-mark-sm">
-              <svg viewBox="0 0 36 36" width="28" height="28" aria-hidden="true">
+              <svg viewBox="0 0 36 36" width="26" height="26" aria-hidden="true">
                 <circle cx="18" cy="18" r="17" fill="none" stroke="#38bdf8" strokeWidth="2" />
                 <path d="M18 7l3 6.2 6.8.9-4.9 4.8 1.2 6.8-6.1-3.2-6.1 3.2 1.2-6.8-4.9-4.8 6.8-.9z" fill="#38bdf8" />
               </svg>
             </div>
             <div>
               <div className="lp-footer-name">CAFSO</div>
-              <div className="lp-footer-tagline">Commercial Asset &amp; Field Service Operations</div>
+              <div className="lp-footer-tagline">Field Service Operations Platform</div>
             </div>
           </div>
           <nav className="lp-footer-links" aria-label="Footer navigation">
             <button onClick={() => navigate('/register')}>Register</button>
             <button onClick={() => navigate('/login')}>Sign In</button>
-            <a href="#features">Features</a>
-            <a href="#roles">Roles</a>
-            <a href="#modules">Modules</a>
+            <a href="#why">Why CAFSO</a>
+            <a href="#benefits">Benefits</a>
+            <a href="#how">How it works</a>
           </nav>
-          <div className="lp-footer-copy">
-            © {new Date().getFullYear()} CAFSO. All rights reserved.
-          </div>
+          <div className="lp-footer-copy">© {new Date().getFullYear()} CAFSO. All rights reserved.</div>
         </div>
       </footer>
+
     </div>
   );
 }

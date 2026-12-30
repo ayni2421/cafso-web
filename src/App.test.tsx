@@ -55,7 +55,7 @@ describe('Home route', () => {
     render(<App />);
 
     expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: /Register Your Organization/i }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: /Register|Get Started/i }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole('button', { name: /^Sign In$/i }).length).toBeGreaterThan(0);
     expect(screen.queryByText('Dashboard content')).not.toBeInTheDocument();
   });
@@ -72,6 +72,6 @@ describe('Home route', () => {
     render(<App />);
 
     expect(screen.getByText('Dashboard content')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Register Your Organization/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Register|Get Started/i })).not.toBeInTheDocument();
   });
 });

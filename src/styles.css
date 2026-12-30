@@ -365,6 +365,16 @@ tbody tr:last-child td { border-bottom: 0; }
 .workload-row { display: grid; grid-template-columns: 150px 1fr 72px; align-items: center; gap: 10px; font-size: .82rem; }
 .workload-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .workload-row strong { text-align: right; font-size: .78rem; }
+
+/* Dispatch intelligence — technician workload cards */
+.tech-workload-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; transition: border-color .15s; }
+.tech-workload-card:hover { border-color: #94a3b8; }
+.tech-workload-head { display: flex; align-items: center; gap: 8px; }
+.tech-avail-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.tech-name { font-size: .875rem; font-weight: 600; color: #0f172a; }
+.tech-jobs-list { display: flex; flex-direction: column; gap: 3px; padding-left: 20px; margin-top: 2px; }
+.tech-job-row { display: flex; align-items: center; gap: 6px; font-size: .75rem; }
+.tech-job-row .mono { color: #64748b; }
 .risk-list { display: flex; flex-direction: column; gap: 9px; }
 .risk-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 9px; border-bottom: 1px solid #f1f5f9; }
 .risk-row:last-child { border-bottom: 0; padding-bottom: 0; }

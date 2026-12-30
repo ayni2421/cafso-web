@@ -339,71 +339,115 @@ function NewMaintenanceRequestModal({ assets, onClose, onCreated }: { assets: an
   );
 }
 
-function DispatchTab({ orders, members, role, onToast, onOrdersChange }: WOTabProps) {
+function DispatchTab({ orders, members, role, onToast, onOrdersChange, onLoad }: WOTabProps) {
+  const [workload, setWorkload] = useState<any>(null);
+  const [loadingWL, setLoadingWL] = useState(true);
+  const [wlError, setWlError] = useState('');
   const [assigning, setAssigning] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState('');
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const [pendingAssign, setPendingAssign] = useState<{ woId: string; woCode: string; techName: string; warns: string[] } | null>(null);
 
-  const unassigned = useMemo(() => orders.filter(o => o.status === 'REPORTED'), [orders]);
-  const technicians = useMemo(() => members.filter(m => m.role === 'TECHNICIAN' && m.status === 'ACTIVE'), [members]);
-  const workload = useMemo(() => {
-    return technicians.map(t => ({
-      ...t,
-      open: orders.filter(o => o.assignedTechnicianId === t.id && o.status !== 'COMPLETED').length,
-    }));
-  }, [technicians, orders]);
-
-  async function assign(orderId: string) {
-    const techId = assigning[orderId];
-    if (!techId) return;
-    setBusy(orderId); setError('');
+  async function loadWorkload() {
+    setLoadingWL(true); setWlError('');
     try {
-      await api('/api/v1/work-orders/' + orderId + '/assign', { method: 'POST', body: { technicianUserId: techId } });
-      onOrdersChange(orders.map(o => o.id === orderId ? { ...o, status: 'ASSIGNED', assignedTechnicianId: techId } : o));
-      onToast('Work order assigned successfully.');
-    } catch (err: any) { setError(err.message); }
+      const res = await api('/api/v1/dispatch/workload');
+      setWorkload(res.data);
+    } catch (err: any) { setWlError(err.message); }
+    setLoadingWL(false);
+  }
+  useEffect(() => { loadWorkload(); }, []);
+
+  async function doAssign(orderId: string, techId: string, force = false) {
+    setBusy(orderId);
+    try {
+      const res = await api('/api/v1/work-orders/' + orderId + '/assign', { method: 'POST', body: { technicianUserId: techId } });
+      if (res.warnings && res.warnings.length > 0 && !force) {
+        const tech = workload?.technicians?.find((t: any) => t.id === techId);
+        setPendingAssign({ woId: orderId, woCode: res.data.code, techName: tech?.name || techId, warns: res.warnings });
+        setBusy(null);
+        return;
+      }
+      onOrdersChange(orders.map(o => o.id === orderId ? res.data : o));
+      onToast('Work order assigned to ' + (res.data.assignedTechnician || 'technician') + '.');
+      setAssigning(prev => { const n = { ...prev }; delete n[orderId]; return n; });
+      loadWorkload();
+    } catch (err: any) { onToast('Error: ' + err.message); }
     setBusy(null);
   }
 
+  async function confirmAssign() {
+    if (!pendingAssign) return;
+    const techId = assigning[pendingAssign.woId];
+    setPendingAssign(null);
+    if (techId) await doAssign(pendingAssign.woId, techId, true);
+  }
+
+  const unassigned = workload?.unassigned || orders.filter(o => o.status === 'REPORTED');
+  const technicians = workload?.technicians || [];
+  const summary = workload?.summary;
+
+  const AVAIL_COLOR: Record<string, string> = { AVAILABLE: 'text-success', BUSY: 'text-warning', OVERLOADED: 'text-danger' };
+  const AVAIL_DOT: Record<string, string>  = { AVAILABLE: '#22c55e', BUSY: '#f59e0b', OVERLOADED: '#ef4444' };
+
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '1fr 280px', gap: 14, alignItems: 'start' }}>
-      <div className="panel">
-        <div className="panel-head">
-          <div><h3>Unassigned Work Orders ({unassigned.length})</h3><p>Reported faults awaiting technician assignment</p></div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+
+      {/* Summary strip */}
+      {summary && (
+        <div className="stats-grid">
+          <StatCard label="Unassigned Jobs"      value={summary.unassignedJobs}  sub={summary.urgentUnassigned + ' critical/high priority'} icon="alert"      tone="amber" />
+          <StatCard label="Available Technicians" value={summary.available}       sub={summary.totalTechnicians + ' total technicians'}     icon="users"      tone="green" />
+          <StatCard label="Busy Technicians"      value={summary.busy}            sub={summary.overloaded + ' overloaded'}                   icon="clock"      tone="red" />
+          <StatCard label="Total Open Jobs"       value={orders.filter(o => o.status !== 'COMPLETED').length} sub="Across all technicians"  icon="workorders" tone="blue" />
         </div>
-        {error && <Alert kind="error">{error}</Alert>}
-        {unassigned.length === 0
-          ? <EmptyState title="All caught up" text="No unassigned work orders." />
-          : (
+      )}
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 320px', gap: 14, alignItems: 'start' }}>
+
+        {/* Unassigned queue */}
+        <div className="panel">
+          <div className="panel-head">
+            <div><h3>Unassigned Work Orders ({unassigned.length})</h3><p>Sorted by priority then deadline — assign to an available technician</p></div>
+            <button className="btn btn-outline btn-sm" onClick={() => { loadWorkload(); onLoad(); }}><Icon name="refresh" size={15} /></button>
+          </div>
+          {wlError && <Alert kind="error">{wlError}</Alert>}
+          {loadingWL ? <Loading /> : unassigned.length === 0 ? (
+            <EmptyState title="No unassigned work orders" text="All reported faults have been dispatched." />
+          ) : (
             <div className="table-wrap">
               <table>
-                <thead><tr><th>#</th><th>Issue</th><th className="hide-sm">Asset</th><th>Priority</th><th className="hide-sm">Created</th><th>Assign To</th><th></th></tr></thead>
+                <thead><tr><th>#</th><th>Issue</th><th className="hide-sm">Asset</th><th>Priority</th><th className="hide-sm">Created</th><th style={{ minWidth: 180 }}>Assign to</th><th></th></tr></thead>
                 <tbody>
-                  {unassigned.map(o => (
-                    <tr key={o.id}>
+                  {unassigned.map((o: any) => (
+                    <tr key={o.id} className={o.overdue ? 'text-danger' : ''}>
                       <td className="mono nowrap">{o.code}</td>
-                      <td><strong>{o.title}</strong></td>
-                      <td className="hide-sm">{o.assetName || '—'}</td>
+                      <td><strong>{o.title}</strong>{o.reportedBy && <div className="muted small">{o.reportedBy}</div>}</td>
+                      <td className="hide-sm">{o.assetName || '—'}{o.location ? <div className="muted small">{o.location}</div> : null}</td>
                       <td><Badge value={o.priority} /></td>
-                      <td className="hide-sm">{formatDate(o.createdAt)}</td>
+                      <td className="hide-sm small">{formatDate(o.dueAt || o.createdAt)}</td>
                       <td>
                         <select
                           value={assigning[o.id] || ''}
                           onChange={e => setAssigning(prev => ({ ...prev, [o.id]: e.target.value }))}
                           aria-label="Select technician"
-                          style={{ minWidth: 140 }}
+                          style={{ width: '100%' }}
                         >
                           <option value="">Select technician...</option>
-                          {technicians.map(t => <option key={t.id} value={t.id}>{t.fullName}</option>)}
+                          {technicians.map((t: any) => (
+                            <option key={t.id} value={t.id}>
+                              {t.name} ({t.openJobs} open · {t.availability})
+                            </option>
+                          ))}
                         </select>
                       </td>
                       <td>
                         <button
                           className="btn btn-primary btn-xs"
                           disabled={!assigning[o.id] || busy === o.id}
-                          onClick={() => assign(o.id)}
+                          onClick={() => doAssign(o.id, assigning[o.id])}
                         >
-                          {busy === o.id ? 'Assigning...' : 'Assign'}
+                          {busy === o.id ? '...' : 'Assign'}
                         </button>
                       </td>
                     </tr>
@@ -411,28 +455,79 @@ function DispatchTab({ orders, members, role, onToast, onOrdersChange }: WOTabPr
                 </tbody>
               </table>
             </div>
-          )
-        }
-      </div>
-      <div className="panel">
-        <div className="panel-head"><div><h3>Technician Workload</h3><p>Open jobs per technician</p></div></div>
-        {workload.length === 0
-          ? <div className="empty-inline">No active technicians.</div>
-          : (
-            <div className="workload-list">
-              {workload.map(t => (
-                <div key={t.id} className="workload-row">
-                  <span className="workload-name">{t.fullName}</span>
-                  <div className="pipeline-track">
-                    <div className="pipeline-fill fill-in_progress" style={{ width: Math.min(100, t.open * 10) + '%' }} />
+          )}
+        </div>
+
+        {/* Technician workload panel */}
+        <div className="panel">
+          <div className="panel-head"><div><h3>Technician Workload</h3><p>Live availability from open assignments</p></div></div>
+          {loadingWL ? <Loading /> : technicians.length === 0 ? (
+            <div className="empty-inline">No active technicians.</div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {technicians.map((t: any) => (
+                <div key={t.id} className="tech-workload-card">
+                  <div className="tech-workload-head">
+                    <div className="tech-avail-dot" style={{ background: AVAIL_DOT[t.availability] || '#94a3b8' }} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <strong className="tech-name">{t.name}</strong>
+                      <div className="muted small">{t.openJobs} open job{t.openJobs === 1 ? '' : 's'}</div>
+                    </div>
+                    <span className={'small ' + (AVAIL_COLOR[t.availability] || '')}><strong>{t.availability}</strong></span>
                   </div>
-                  <strong>{t.open} open</strong>
+                  {t.inProgressCount > 0 && (
+                    <div className="small text-warning" style={{ paddingLeft: 20 }}>
+                      {t.inProgressCount} job{t.inProgressCount > 1 ? 's' : ''} in progress
+                    </div>
+                  )}
+                  {t.overdueCount > 0 && (
+                    <div className="small text-danger" style={{ paddingLeft: 20 }}>
+                      {t.overdueCount} overdue
+                    </div>
+                  )}
+                  {t.jobs.length > 0 && (
+                    <div className="tech-jobs-list">
+                      {t.jobs.slice(0, 3).map((j: any) => (
+                        <div key={j.id} className="tech-job-row">
+                          <span className="mono small">{j.code}</span>
+                          <Badge value={j.status} />
+                          <Badge value={j.priority} />
+                        </div>
+                      ))}
+                      {t.jobs.length > 3 && <div className="muted small">+{t.jobs.length - 3} more</div>}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
-          )
-        }
+          )}
+        </div>
       </div>
+
+      {/* Conflict warning modal */}
+      {pendingAssign && (
+        <Modal
+          title="Workload warning"
+          subtitle={pendingAssign.woCode + ' → ' + pendingAssign.techName}
+          onClose={() => setPendingAssign(null)}
+          footer={
+            <>
+              <button className="btn btn-outline" onClick={() => setPendingAssign(null)}>Cancel</button>
+              <button className="btn btn-primary" onClick={confirmAssign}>Assign anyway</button>
+            </>
+          }
+        >
+          <Alert kind="warning">
+            <strong>This assignment has scheduling concerns:</strong>
+            <ul style={{ margin: '8px 0 0 16px' }}>
+              {pendingAssign.warns.map((w, i) => <li key={i}>{w}</li>)}
+            </ul>
+          </Alert>
+          <p style={{ marginTop: 12, fontSize: '.875rem', color: '#64748b' }}>
+            You can still proceed — warnings are advisory, not a block.
+          </p>
+        </Modal>
+      )}
     </div>
   );
 }

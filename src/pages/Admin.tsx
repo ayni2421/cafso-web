@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -167,7 +167,7 @@ export default function Admin({ initialTab }: { initialTab?: string } = {}) {
       {tab === 'roles' && <RolesTab />}
       {tab === 'departments' && <DepartmentsTab members={members} onToast={setToast} />}
       {tab === 'locations' && <LocationsTab onNavigate={navigate} />}
-      {tab === 'integrations' && <IntegrationsTab />}
+      {tab === 'integrations' && <IntegrationsTab onToast={setToast} />}
     </div>
   );
 }
@@ -323,51 +323,112 @@ function RolesTab() {
 }
 
 function LocationsTab({ onNavigate }: { onNavigate: (to: string) => void }) {
-  const [assets, setAssets] = useState<any[]>([]);
+  const [locations, setLocations] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [locError, setLocError] = useState('');
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<any | null>(null);
+  const [busy, setBusy] = useState('');
 
-  useEffect(() => {
+  async function load() {
     setLoading(true); setLocError('');
-    api('/api/v1/assets')
-      .then(res => { setAssets(res.data); setLoading(false); })
-      .catch((err: any) => { setLocError(err.message); setLoading(false); });
-  }, []);
+    try {
+      const res = await api('/api/v1/locations');
+      setLocations(res.data);
+    } catch (err: any) { setLocError(err.message); }
+    setLoading(false);
+  }
+  useEffect(() => { load(); }, []);
 
-  const locations = useMemo(() => {
-    const map: Record<string, number> = {};
-    for (const a of assets) {
-      if (!a.location) continue;
-      map[a.location] = (map[a.location] || 0) + 1;
-    }
-    return Object.entries(map).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
-  }, [assets]);
+  async function toggleStatus(l: any) {
+    const next = l.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    if (!window.confirm(`${next === 'INACTIVE' ? 'Deactivate' : 'Reactivate'} location "${l.name}"?`)) return;
+    setBusy(l.id);
+    try {
+      const res = await api('/api/v1/locations/' + l.id, { method: 'PATCH', body: { status: next } });
+      setLocations(list => list.map(x => x.id === l.id ? res.data : x));
+    } catch (err: any) { setLocError(err.message); }
+    setBusy('');
+  }
 
   if (loading) return <Loading />;
-  if (locError) return <Alert kind="error">{locError}</Alert>;
   return (
-    <div className="panel">
-      <div className="panel-head"><div><h3>Locations &amp; Branches</h3><p>Unique locations derived from the asset register.</p></div></div>
-      {locations.length === 0
-        ? <EmptyState title="No locations assigned" text="Assign locations to assets to see them here." action={<button className="btn btn-outline btn-sm" onClick={() => onNavigate('/assets')}>Go to Assets</button>} />
-        : (
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Location</th><th>Assets</th><th></th></tr></thead>
-              <tbody>
-                {locations.map(l => (
-                  <tr key={l.name}>
-                    <td><strong>{l.name}</strong></td>
-                    <td>{l.count}</td>
-                    <td><button className="btn btn-outline btn-xs" onClick={() => onNavigate('/assets?location=' + encodeURIComponent(l.name))}>Filter Assets</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )
-      }
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {locError && <Alert kind="error">{locError}</Alert>}
+      <div className="panel">
+        <div className="panel-head">
+          <div><h3>Locations &amp; Branches</h3><p>First-class location records with live asset counts.</p></div>
+          <button className="btn btn-primary btn-sm" onClick={() => { setEditing(null); setModalOpen(true); }}><Icon name="plus" size={15} /> Add Location</button>
+        </div>
+        {locations.length === 0
+          ? <EmptyState title="No locations yet" text="Create locations to group assets by branch or site." action={<button className="btn btn-primary btn-sm" onClick={() => { setEditing(null); setModalOpen(true); }}>Add Location</button>} />
+          : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Name</th><th className="hide-sm">Address</th><th>Assets</th><th>Status</th><th></th></tr></thead>
+                <tbody>
+                  {locations.map(l => (
+                    <tr key={l.id}>
+                      <td><strong>{l.name}</strong></td>
+                      <td className="hide-sm">{l.address || '—'}</td>
+                      <td>{l.assetCount ?? 0}</td>
+                      <td><Badge value={l.status} /></td>
+                      <td>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <button className="btn btn-outline btn-xs" onClick={() => onNavigate('/assets?location=' + encodeURIComponent(l.name))}>Filter Assets</button>
+                          <button className="btn btn-outline btn-xs" onClick={() => { setEditing(l); setModalOpen(true); }}>Edit</button>
+                          <button className="btn btn-outline btn-xs" disabled={busy === l.id} onClick={() => toggleStatus(l)}>{l.status === 'ACTIVE' ? 'Deactivate' : 'Reactivate'}</button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+      </div>
+      {modalOpen && (
+        <LocationFormModal
+          location={editing}
+          onClose={() => setModalOpen(false)}
+          onSaved={(l) => {
+            if (editing) setLocations(list => list.map(x => x.id === l.id ? l : x));
+            else setLocations(list => [...list, l].sort((a, b) => a.name.localeCompare(b.name)));
+            setModalOpen(false);
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+function LocationFormModal({ location, onClose, onSaved }: { location: any | null; onClose: () => void; onSaved: (l: any) => void }) {
+  const [form, setForm] = useState({ name: location?.name || '', address: location?.address || '', description: location?.description || '' });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k: string, v: string) => setForm(f => ({ ...f, [k]: v }));
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault(); setError(''); setBusy(true);
+    try {
+      const res = location
+        ? await api('/api/v1/locations/' + location.id, { method: 'PATCH', body: form })
+        : await api('/api/v1/locations', { method: 'POST', body: form });
+      onSaved(res.data);
+    } catch (err: any) { setError(err.message); }
+    setBusy(false);
+  }
+
+  return (
+    <Modal title={location ? 'Edit Location' : 'Add Location'} subtitle={location ? 'Renaming updates the location on matching assets.' : 'Register a branch or site.'} onClose={onClose}
+      footer={<><button className="btn btn-outline" onClick={onClose}>Cancel</button><button className="btn btn-primary" form="loc-form" type="submit" disabled={busy}>{busy ? 'Saving...' : location ? 'Save Changes' : 'Add Location'}</button></>}>
+      {error && <Alert kind="error">{error}</Alert>}
+      <form id="loc-form" className="form-stack" onSubmit={submit}>
+        <label className="field"><span>Name <span className="req">*</span></span><input value={form.name} onChange={e => set('name', e.target.value)} placeholder="Bole Branch" required minLength={2} maxLength={120} /></label>
+        <label className="field"><span>Address</span><input value={form.address} onChange={e => set('address', e.target.value)} placeholder="Addis Ababa, Ethiopia" /></label>
+        <label className="field"><span>Description</span><input value={form.description} onChange={e => set('description', e.target.value)} placeholder="Optional notes" /></label>
+      </form>
+    </Modal>
   );
 }
 
@@ -593,14 +654,147 @@ function DepartmentMembersModal({ department, orgMembers, onClose, onToast, onUp
   );
 }
 
-function IntegrationsTab() {
+function IntegrationsTab({ onToast }: { onToast: (msg: string) => void }) {
+  const [keys, setKeys] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [intError, setIntError] = useState('');
+  const [busy, setBusy] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createdKey, setCreatedKey] = useState<{ name: string; apiKey: string } | null>(null);
+  const [renaming, setRenaming] = useState<any | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+
+  async function load() {
+    setLoading(true); setIntError('');
+    try {
+      const res = await api('/api/v1/api-keys');
+      setKeys(res.data);
+    } catch (err: any) { setIntError(err.message); }
+    setLoading(false);
+  }
+  useEffect(() => { load(); }, []);
+
+  async function revoke(key: any) {
+    if (!window.confirm('Revoke API key "' + key.name + '"? Any integration using it will stop working immediately.')) return;
+    setBusy(key.id);
+    try {
+      await api('/api/v1/api-keys/' + key.id, { method: 'DELETE' });
+      setKeys(list => list.map(k => k.id === key.id ? { ...k, status: 'REVOKED' } : k));
+      onToast('API key "' + key.name + '" revoked.');
+    } catch (err: any) { setIntError(err.message); }
+    setBusy('');
+  }
+
+  async function submitRename(e: React.FormEvent) {
+    e.preventDefault();
+    if (!renaming) return;
+    setBusy('rename');
+    try {
+      const res = await api('/api/v1/api-keys/' + renaming.id, { method: 'PATCH', body: { name: renameValue } });
+      setKeys(list => list.map(k => k.id === renaming.id ? res.data : k));
+      setRenaming(null);
+      onToast('API key renamed.');
+    } catch (err: any) { setIntError(err.message); }
+    setBusy('');
+  }
+
   return (
-    <div className="panel">
-      <div className="panel-head"><div><h3>Integrations</h3><p>Connect CAFSO to external systems.</p></div></div>
-      <div className="sub-card">
-        <h4>API Access</h4>
-        <p className="muted small">REST API key management is not yet configurable from the UI. Full API access, webhook support, and integration connectors are planned for a future release. Contact your platform administrator for early access.</p>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {intError && <Alert kind="error">{intError}</Alert>}
+      <div className="panel">
+        <div className="panel-head">
+          <div><h3>API Access</h3><p>Named API keys for integrating external systems with your organization's data.</p></div>
+          <button className="btn btn-primary btn-sm" onClick={() => setCreateOpen(true)}><Icon name="plus" size={15} /> Create API Key</button>
+        </div>
+        {loading ? <Loading /> : keys.length === 0 ? (
+          <EmptyState title="No API keys yet" text="Create a key to allow another system to connect to CAFSO." action={<button className="btn btn-primary btn-sm" onClick={() => setCreateOpen(true)}>Create API Key</button>} />
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Name</th><th>Key</th><th className="hide-sm">Created</th><th>Status</th><th></th></tr></thead>
+              <tbody>
+                {keys.map(k => (
+                  <tr key={k.id}>
+                    <td><strong>{k.name}</strong></td>
+                    <td><span className="mono small">{k.keyPreview}</span></td>
+                    <td className="hide-sm small">{formatDate(k.createdAt)}</td>
+                    <td><Badge value={k.status} /></td>
+                    <td>
+                      {k.status !== 'REVOKED' && (
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <button className="btn btn-outline btn-xs" onClick={() => { setRenaming(k); setRenameValue(k.name); }}>Rename</button>
+                          <button className="btn btn-outline btn-xs text-danger" disabled={busy === k.id} onClick={() => revoke(k)}>Revoke</button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
+      <div className="panel">
+        <div className="panel-head"><div><h3>Webhooks &amp; Connectors</h3><p>Additional integration surfaces.</p></div></div>
+        <div className="sub-card">
+          <h4>Webhooks</h4>
+          <p className="muted small">Outgoing webhooks for work order and SLA events are planned for a follow-up release. API keys created here will authenticate those deliveries.</p>
+        </div>
+      </div>
+      {createOpen && (
+        <ApiKeyCreateModal
+          onClose={() => setCreateOpen(false)}
+          onCreated={(data) => {
+            setKeys(list => [data, ...list.map(k => k)]);
+            setCreatedKey({ name: data.name, apiKey: data.apiKey });
+            setCreateOpen(false);
+            load();
+          }}
+        />
+      )}
+      {createdKey && (
+        <Modal title="API key created" subtitle={createdKey.name} onClose={() => setCreatedKey(null)}
+          footer={<button className="btn btn-primary" onClick={() => setCreatedKey(null)}>Done</button>}>
+          <Alert kind="success">Copy the key now. For security it cannot be shown again.</Alert>
+          <div className="copy-row">
+            <code>{createdKey.apiKey}</code>
+            <button className="btn btn-outline btn-xs" onClick={() => { navigator.clipboard?.writeText(createdKey.apiKey); onToast('API key copied.'); }}>Copy key</button>
+          </div>
+        </Modal>
+      )}
+      {renaming && (
+        <Modal title="Rename API key" subtitle={renaming.keyPreview} onClose={() => setRenaming(null)}
+          footer={<><button className="btn btn-outline" onClick={() => setRenaming(null)}>Cancel</button><button className="btn btn-primary" form="rename-key-form" type="submit" disabled={busy === 'rename'}>Save</button></>}>
+          <form id="rename-key-form" className="form-stack" onSubmit={submitRename}>
+            <label className="field"><span>Name <span className="req">*</span></span><input value={renameValue} onChange={e => setRenameValue(e.target.value)} required minLength={2} maxLength={120} /></label>
+          </form>
+        </Modal>
+      )}
     </div>
+  );
+}
+
+function ApiKeyCreateModal({ onClose, onCreated }: { onClose: () => void; onCreated: (data: any) => void }) {
+  const [name, setName] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault(); setError(''); setBusy(true);
+    try {
+      const res = await api('/api/v1/api-keys', { method: 'POST', body: { name } });
+      onCreated(res.data);
+    } catch (err: any) { setError(err.message); }
+    setBusy(false);
+  }
+
+  return (
+    <Modal title="Create API Key" subtitle="Name the system that will use this key." onClose={onClose}
+      footer={<><button className="btn btn-outline" onClick={onClose}>Cancel</button><button className="btn btn-primary" form="key-form" type="submit" disabled={busy}>{busy ? 'Creating...' : 'Create Key'}</button></>}>
+      {error && <Alert kind="error">{error}</Alert>}
+      <form id="key-form" className="form-stack" onSubmit={submit}>
+        <label className="field"><span>Key name <span className="req">*</span></span><input value={name} onChange={e => setName(e.target.value)} placeholder="ERP integration" required minLength={2} maxLength={120} /></label>
+      </form>
+    </Modal>
   );
 }

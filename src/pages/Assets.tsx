@@ -490,83 +490,423 @@ function MaintenanceHistoryTab(_props: AssetTabProps) {
   );
 }
 
-// ======= AssetInspectionsTab =======
-function AssetInspectionsTab({ onToast }: AssetTabProps) {
-  const [plans, setPlans] = useState<any[]>([]);
-  const [inspLoading, setInspLoading] = useState(true);
-  const [inspError, setInspError] = useState('');
-  const [completing, setCompleting] = useState<string | null>(null);
-  const [notes, setNotes] = useState<Record<string, string>>({});
-  const [inlineOpen, setInlineOpen] = useState<string | null>(null);
+// ======= AssetInspectionsTab — full digital checklist implementation =======
+function AssetInspectionsTab({ assets, role, onToast }: AssetTabProps) {
+  const [view, setView] = useState<'list' | 'templates'>('list');
+  const [inspections, setInspections] = useState<any[]>([]);
+  const [templates, setTemplates] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [newInspOpen, setNewInspOpen] = useState(false);
+  const [newTplOpen, setNewTplOpen] = useState(false);
+  const [executeId, setExecuteId] = useState<string | null>(null);
+  const [reviewId, setReviewId] = useState<string | null>(null);
+
+  const canManage = ['ORG_ADMIN', 'ASSET_MANAGER', 'MAINTENANCE_MANAGER'].includes(role);
+  const canReview = ['ORG_ADMIN', 'SUPERVISOR', 'MAINTENANCE_MANAGER', 'ASSET_MANAGER'].includes(role);
 
   async function load() {
-    setInspLoading(true); setInspError('');
+    setLoading(true); setError('');
     try {
-      const res = await api('/api/v1/maintenance-plans');
-      setPlans(res.data.filter((p: any) => p.planType === 'INSPECTION'));
-    } catch (err: any) { setInspError(err.message); }
-    setInspLoading(false);
+      const [ii, tt] = await Promise.all([api('/api/v1/inspections'), api('/api/v1/inspection-templates')]);
+      setInspections(ii.data); setTemplates(tt.data);
+    } catch (e: any) { setError(e.message); }
+    setLoading(false);
   }
   useEffect(() => { load(); }, []);
 
-  async function recordCompletion(planId: string) {
-    setCompleting(planId);
+  const STATUS_BADGE: Record<string, string> = { PENDING: 'badge-slate', IN_PROGRESS: 'badge-blue', SUBMITTED: 'badge-amber', REVIEWED: 'badge-green' };
+  const RESULT_BADGE: Record<string, string> = { PASS: 'badge-green', FAIL: 'badge-red' };
+
+  if (loading) return <Loading />;
+  if (error) return <Alert kind="error">{error}</Alert>;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+        <button className={'btn btn-sm ' + (view === 'list' ? 'btn-primary' : 'btn-outline')} onClick={() => setView('list')}>Inspections</button>
+        {canManage && <button className={'btn btn-sm ' + (view === 'templates' ? 'btn-primary' : 'btn-outline')} onClick={() => setView('templates')}>Templates ({templates.length})</button>}
+        {canManage && view === 'list' && <button className="btn btn-primary btn-sm" onClick={() => setNewInspOpen(true)}><Icon name="plus" size={15} /> Schedule Inspection</button>}
+        {canManage && view === 'templates' && <button className="btn btn-primary btn-sm" onClick={() => setNewTplOpen(true)}><Icon name="plus" size={15} /> New Template</button>}
+      </div>
+
+      {view === 'list' && (
+        <div className="panel">
+          <div className="panel-head"><div><h3>Inspections</h3><p>Checklist-based asset inspections with PASS/FAIL responses and evidence</p></div></div>
+          {inspections.length === 0 ? (
+            <EmptyState title="No inspections yet" text={templates.length === 0 ? 'Create a checklist template first, then schedule an inspection.' : 'Schedule an inspection to get started.'} action={canManage ? <button className="btn btn-primary btn-sm" onClick={() => setNewInspOpen(true)}>Schedule Inspection</button> : undefined} />
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Asset</th><th>Template</th><th className="hide-sm">Assigned to</th><th className="hide-sm">Scheduled</th><th>Status</th><th>Result</th><th></th></tr></thead>
+                <tbody>
+                  {inspections.map((i: any) => (
+                    <tr key={i.id}>
+                      <td><strong>{i.assetName}</strong><div className="muted small mono">{i.assetCode}</div></td>
+                      <td>{i.templateName}</td>
+                      <td className="hide-sm">{i.assignedToName || '—'}</td>
+                      <td className="hide-sm">{i.scheduledDate ? formatDate(i.scheduledDate) : '—'}</td>
+                      <td><span className={'badge ' + (STATUS_BADGE[i.status] || 'badge-slate')}>{titleCase(i.status)}</span></td>
+                      <td>{i.overallResult ? <span className={'badge ' + (RESULT_BADGE[i.overallResult] || '')}>{i.overallResult}</span> : '—'}</td>
+                      <td>
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          {(i.status === 'PENDING' || i.status === 'IN_PROGRESS') && <button className="btn btn-primary btn-xs" onClick={() => setExecuteId(i.id)}>Execute</button>}
+                          {i.status === 'SUBMITTED' && canReview && <button className="btn btn-teal btn-xs" onClick={() => setReviewId(i.id)}>Review</button>}
+                          {i.status === 'REVIEWED' && <button className="btn btn-outline btn-xs" onClick={() => setReviewId(i.id)}>View</button>}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {view === 'templates' && canManage && (
+        <div className="panel">
+          <div className="panel-head"><div><h3>Inspection Templates</h3><p>Reusable checklists by asset category</p></div></div>
+          {templates.length === 0 ? (
+            <EmptyState title="No templates yet" text="Create a checklist template to start scheduling inspections." action={<button className="btn btn-primary btn-sm" onClick={() => setNewTplOpen(true)}>New Template</button>} />
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Name</th><th className="hide-sm">Category</th><th>Items</th><th>Status</th></tr></thead>
+                <tbody>
+                  {templates.map((t: any) => (
+                    <tr key={t.id}>
+                      <td><strong>{t.name}</strong>{t.description && <div className="muted small">{t.description}</div>}</td>
+                      <td className="hide-sm">{t.category ? titleCase(t.category) : '—'}</td>
+                      <td>{t.itemCount}</td>
+                      <td><Badge value={t.status} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {newInspOpen && <ScheduleInspectionModal assets={assets} templates={templates} onClose={() => setNewInspOpen(false)} onSaved={(i) => { setInspections(list => [i, ...list]); setNewInspOpen(false); onToast('Inspection scheduled for ' + i.assetName + '.'); }} />}
+      {newTplOpen && <InspectionTemplateModal onClose={() => setNewTplOpen(false)} onSaved={(t) => { setTemplates(list => [...list, t]); setNewTplOpen(false); onToast('Template "' + t.name + '" created.'); }} />}
+      {executeId && <ExecuteInspectionModal inspectionId={executeId} role={role} onClose={() => { setExecuteId(null); load(); }} onToast={onToast} />}
+      {reviewId && <ReviewInspectionModal inspectionId={reviewId} canReview={canReview} onClose={() => { setReviewId(null); load(); }} onToast={onToast} />}
+    </div>
+  );
+}
+
+function ScheduleInspectionModal({ assets, templates, onClose, onSaved }: { assets: any[]; templates: any[]; onClose: () => void; onSaved: (i: any) => void }) {
+  const { activeOrgId } = useAuth();
+  const [members, setMembers] = useState<any[]>([]);
+  const [form, setForm] = useState({ assetId: '', templateId: '', assignedToUserId: '', scheduledDate: '' });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k: string, v: string) => setForm(f => ({ ...f, [k]: v }));
+
+  useEffect(() => {
+    api('/api/v1/organizations/' + activeOrgId + '/members')
+      .then(r => setMembers(r.data.filter((m: any) => ['TECHNICIAN', 'ASSET_MANAGER', 'MAINTENANCE_MANAGER'].includes(m.role))))
+      .catch(() => {});
+  }, [activeOrgId]);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault(); setError(''); setBusy(true);
     try {
-      const res = await api('/api/v1/maintenance-plans/' + planId + '/complete', { method: 'POST', body: { notes: notes[planId] || undefined } });
-      setPlans(prev => prev.map(p => p.id === planId ? res.data : p));
-      setInlineOpen(null);
-      setNotes(prev => { const n = { ...prev }; delete n[planId]; return n; });
-      onToast('Inspection recorded.');
-    } catch (err: any) { setInspError(err.message || 'Could not record inspection completion.'); }
-    setCompleting(null);
+      const res = await api('/api/v1/inspections', { method: 'POST', body: { assetId: form.assetId, templateId: form.templateId, assignedToUserId: form.assignedToUserId || undefined, scheduledDate: form.scheduledDate || undefined } });
+      onSaved(res.data);
+    } catch (e: any) { setError(e.message); }
+    setBusy(false);
   }
 
-  const dueStateBadge = (state: string) => {
-    const cls: Record<string, string> = { OVERDUE: 'badge-red', DUE_SOON: 'badge-amber', SCHEDULED: 'badge-green', PAUSED: 'badge-slate' };
-    return <span className={'badge ' + (cls[state] || 'badge-slate')}>{titleCase(state)}</span>;
-  };
-
-  if (inspLoading) return <Loading />;
-  if (inspError) return <Alert kind="error">{inspError} <button className="link-btn" onClick={load}>Retry</button></Alert>;
+  const activeTemplates = templates.filter(t => t.status === 'ACTIVE');
   return (
-    <div className="panel">
-      <div className="panel-head"><div><h3>Asset Inspections</h3><p>Scheduled inspections and compliance tracking</p></div></div>
-      {plans.length === 0
-        ? <EmptyState title="No inspection plans" text="Create maintenance plans with type INSPECTION to track inspections." />
-        : (
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Asset</th><th>Inspection Plan</th><th className="hide-sm">Last Completed</th><th>Next Due</th><th>Status</th><th></th></tr></thead>
-              <tbody>
-                {plans.map(p => (
-                  <React.Fragment key={p.id}>
-                    <tr>
-                      <td>{p.assetName}</td>
-                      <td><strong>{p.title}</strong></td>
-                      <td className="hide-sm">{p.lastCompletedAt ? formatDate(p.lastCompletedAt) : '—'}</td>
-                      <td>{p.nextDueDate}</td>
-                      <td>{dueStateBadge(p.dueState)}</td>
-                      <td>{p.status === 'ACTIVE' && <button className="btn btn-outline btn-xs" onClick={() => setInlineOpen(inlineOpen === p.id ? null : p.id)}>Record Completion</button>}</td>
-                    </tr>
-                    {inlineOpen === p.id && (
-                      <tr>
-                        <td colSpan={6}>
-                          <div style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '8px 0', flexWrap: 'wrap' }}>
-                            <input value={notes[p.id] || ''} onChange={e => setNotes(prev => ({ ...prev, [p.id]: e.target.value }))} placeholder="Optional notes..." style={{ flex: 1, minWidth: 200 }} />
-                            <button className="btn btn-teal btn-sm" disabled={completing === p.id} onClick={() => recordCompletion(p.id)}>{completing === p.id ? 'Saving...' : 'Confirm'}</button>
-                            <button className="btn btn-outline btn-sm" onClick={() => setInlineOpen(null)}>Cancel</button>
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                  </React.Fragment>
-                ))}
-              </tbody>
-            </table>
+    <Modal title="Schedule Inspection" subtitle="Assign a checklist template to an asset." onClose={onClose}
+      footer={<><button className="btn btn-outline" onClick={onClose}>Cancel</button><button className="btn btn-primary" form="sched-insp-form" type="submit" disabled={busy}>{busy ? 'Scheduling...' : 'Schedule'}</button></>}>
+      {error && <Alert kind="error">{error}</Alert>}
+      <form id="sched-insp-form" className="form-stack" onSubmit={submit}>
+        <label className="field"><span>Asset <span className="req">*</span></span>
+          <select value={form.assetId} onChange={e => set('assetId', e.target.value)} required>
+            <option value="">Select asset...</option>
+            {assets.map(a => <option key={a.id} value={a.id}>{a.assetCode} — {a.name}</option>)}
+          </select>
+        </label>
+        <label className="field"><span>Checklist template <span className="req">*</span></span>
+          <select value={form.templateId} onChange={e => set('templateId', e.target.value)} required>
+            <option value="">Select template...</option>
+            {activeTemplates.map(t => <option key={t.id} value={t.id}>{t.name} ({t.itemCount} items)</option>)}
+          </select>
+        </label>
+        <label className="field"><span>Assign to</span>
+          <select value={form.assignedToUserId} onChange={e => set('assignedToUserId', e.target.value)}>
+            <option value="">Unassigned (anyone can start)</option>
+            {members.map(m => <option key={m.id} value={m.id}>{m.fullName} ({m.role})</option>)}
+          </select>
+        </label>
+        <label className="field"><span>Scheduled date</span><input type="date" value={form.scheduledDate} onChange={e => set('scheduledDate', e.target.value)} /></label>
+      </form>
+    </Modal>
+  );
+}
+
+function InspectionTemplateModal({ onClose, onSaved }: { onClose: () => void; onSaved: (t: any) => void }) {
+  const CATEGORIES = ['MECHANICAL', 'HVAC', 'ELECTRICAL', 'PLUMBING', 'STRUCTURAL', 'IT_INFRASTRUCTURE', 'VEHICLES', 'PRODUCTION_EQUIPMENT', 'SAFETY_EQUIPMENT', 'OFFICE_EQUIPMENT', 'OTHER'];
+  const [name, setName] = useState('');
+  const [category, setCategory] = useState('');
+  const [description, setDescription] = useState('');
+  const [items, setItems] = useState([{ question: '', requiresCommentOnFail: true, requiresPhotoOnFail: false }]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  function addItem() { setItems(list => [...list, { question: '', requiresCommentOnFail: true, requiresPhotoOnFail: false }]); }
+  function removeItem(idx: number) { setItems(list => list.filter((_, i) => i !== idx)); }
+  function setItem(idx: number, k: string, v: any) { setItems(list => list.map((it, i) => i === idx ? { ...it, [k]: v } : it)); }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault(); setError(''); setBusy(true);
+    try {
+      const res = await api('/api/v1/inspection-templates', { method: 'POST', body: { name, category: category || undefined, description: description || undefined, items } });
+      onSaved(res.data);
+    } catch (e: any) { setError(e.message); }
+    setBusy(false);
+  }
+
+  return (
+    <Modal title="New Inspection Template" subtitle="Define a reusable checklist for asset inspections." onClose={onClose} wide
+      footer={<><button className="btn btn-outline" onClick={onClose}>Cancel</button><button className="btn btn-primary" form="tmpl-form" type="submit" disabled={busy}>{busy ? 'Creating...' : 'Create Template'}</button></>}>
+      {error && <Alert kind="error">{error}</Alert>}
+      <form id="tmpl-form" className="form-stack" onSubmit={submit}>
+        <div className="form-grid-2">
+          <label className="field"><span>Template name <span className="req">*</span></span><input value={name} onChange={e => setName(e.target.value)} required minLength={2} maxLength={120} placeholder="Pump inspection checklist" /></label>
+          <label className="field"><span>Asset category</span>
+            <select value={category} onChange={e => setCategory(e.target.value)}>
+              <option value="">All categories</option>
+              {CATEGORIES.map(c => <option key={c} value={c}>{titleCase(c)}</option>)}
+            </select>
+          </label>
+        </div>
+        <label className="field"><span>Description</span><input value={description} onChange={e => setDescription(e.target.value)} placeholder="When and how to use this checklist" /></label>
+        <div className="sub-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+            <h4 style={{ margin: 0 }}>Checklist items ({items.length})</h4>
+            <button type="button" className="btn btn-outline btn-sm" onClick={addItem}><Icon name="plus" size={14} /> Add item</button>
           </div>
-        )
+          {items.map((it, idx) => (
+            <div key={idx} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginBottom: 10, padding: 10, background: '#f8fafc', borderRadius: 8 }}>
+              <div style={{ flex: 1 }}>
+                <input value={it.question} onChange={e => setItem(idx, 'question', e.target.value)} placeholder={`Check item ${idx + 1}...`} required minLength={3} style={{ marginBottom: 6 }} />
+                <div style={{ display: 'flex', gap: 16, fontSize: '.8rem' }}>
+                  <label style={{ display: 'flex', gap: 4, alignItems: 'center', cursor: 'pointer' }}>
+                    <input type="checkbox" style={{ width: 'auto' }} checked={it.requiresCommentOnFail} onChange={e => setItem(idx, 'requiresCommentOnFail', e.target.checked)} />
+                    Require comment on FAIL
+                  </label>
+                  <label style={{ display: 'flex', gap: 4, alignItems: 'center', cursor: 'pointer' }}>
+                    <input type="checkbox" style={{ width: 'auto' }} checked={it.requiresPhotoOnFail} onChange={e => setItem(idx, 'requiresPhotoOnFail', e.target.checked)} />
+                    Require photo on FAIL
+                  </label>
+                </div>
+              </div>
+              {items.length > 1 && <button type="button" className="btn btn-outline btn-xs text-danger" onClick={() => removeItem(idx)}>✕</button>}
+            </div>
+          ))}
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function ExecuteInspectionModal({ inspectionId, role, onClose, onToast }: { inspectionId: string; role: string; onClose: () => void; onToast: (msg: string) => void }) {
+  const [insp, setInsp] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [responses, setResponses] = useState<Record<string, { response: string; comment: string; evidence: string }>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [notes, setNotes] = useState('');
+
+  async function load() {
+    setLoading(true);
+    try {
+      const res = await api('/api/v1/inspections/' + inspectionId);
+      setInsp(res.data);
+      // Pre-fill existing responses
+      const existing: Record<string, any> = {};
+      for (const r of res.data.responses || []) {
+        existing[r.itemId] = { response: r.response, comment: r.comment || '', evidence: '' };
       }
-    </div>
+      setResponses(existing);
+      // Start it if still pending
+      if (res.data.status === 'PENDING') {
+        await api('/api/v1/inspections/' + inspectionId + '/start', { method: 'POST', body: {} });
+      }
+    } catch (e: any) { setError(e.message); }
+    setLoading(false);
+  }
+  useEffect(() => { load(); }, [inspectionId]);
+
+  async function saveResponse(itemId: string) {
+    const r = responses[itemId];
+    if (!r?.response) return;
+    setError('');
+    try {
+      await api('/api/v1/inspections/' + inspectionId + '/respond', {
+        method: 'POST',
+        body: { itemId, response: r.response, comment: r.comment || undefined, evidence: r.evidence || undefined },
+      });
+    } catch (e: any) { setError(e.message); }
+  }
+
+  async function handleEvidence(itemId: string, e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) { setError('Photo must be JPEG, PNG or WebP.'); return; }
+    if (file.size > 2 * 1024 * 1024) { setError('Photo must be 2 MB or smaller.'); return; }
+    const dataUrl = await readFileAsDataUrl(file);
+    setResponses(prev => ({ ...prev, [itemId]: { ...prev[itemId], evidence: dataUrl } }));
+  }
+
+  async function submit() {
+    // Save all unsaved responses first
+    if (!insp) return;
+    setSubmitting(true); setError('');
+    try {
+      for (const item of insp.templateItems) {
+        const r = responses[item.id];
+        if (r?.response) {
+          await api('/api/v1/inspections/' + inspectionId + '/respond', {
+            method: 'POST',
+            body: { itemId: item.id, response: r.response, comment: r.comment || undefined, evidence: r.evidence || undefined },
+          });
+        }
+      }
+      await api('/api/v1/inspections/' + inspectionId + '/submit', { method: 'POST', body: { notes } });
+      onToast('Inspection submitted.');
+      onClose();
+    } catch (e: any) { setError(e.message); }
+    setSubmitting(false);
+  }
+
+  if (loading) return <Modal title="Execute Inspection" onClose={onClose} footer={null}><Loading /></Modal>;
+
+  const totalItems = insp?.templateItems?.length || 0;
+  const answered = Object.values(responses).filter((r: any) => r.response).length;
+
+  return (
+    <Modal title={insp ? 'Inspect: ' + insp.assetName : 'Inspection'} subtitle={insp?.templateName} onClose={onClose} wide
+      footer={<>
+        <span className="muted small">{answered}/{totalItems} items answered</span>
+        <button className="btn btn-outline" onClick={onClose}>Save & close</button>
+        <button className="btn btn-primary" disabled={submitting || answered < totalItems} onClick={submit}>{submitting ? 'Submitting...' : 'Submit Inspection'}</button>
+      </>}>
+      {error && <Alert kind="error">{error}</Alert>}
+      {insp && (
+        <div className="form-stack">
+          {insp.templateItems.map((item: any, idx: number) => {
+            const r = responses[item.id] || { response: '', comment: '', evidence: '' };
+            const isFail = r.response === 'FAIL';
+            return (
+              <div key={item.id} className="sub-card" style={{ borderColor: isFail ? '#fca5a5' : r.response === 'PASS' ? '#86efac' : '#e2e8f0' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 8 }}>
+                  <div><span className="muted small">#{idx + 1}</span> <strong>{item.question}</strong></div>
+                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                    {['PASS', 'FAIL', 'NA'].map(val => (
+                      <button key={val} type="button"
+                        className={'btn btn-xs ' + (r.response === val ? (val === 'PASS' ? 'btn-teal' : val === 'FAIL' ? 'btn-danger' : 'btn-primary') : 'btn-outline')}
+                        onClick={() => { setResponses(prev => ({ ...prev, [item.id]: { ...r, response: val } })); }}
+                      >{val}</button>
+                    ))}
+                  </div>
+                </div>
+                {isFail && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 6 }}>
+                    <input value={r.comment} onChange={e => setResponses(prev => ({ ...prev, [item.id]: { ...r, comment: e.target.value } }))}
+                      placeholder={item.requiresCommentOnFail ? 'Comment required *' : 'Optional comment'} />
+                    {(item.requiresPhotoOnFail || r.evidence) && (
+                      <label className="btn btn-outline btn-xs file-btn" style={{ width: 'fit-content' }}>
+                        {r.evidence ? '✓ Photo attached' : (item.requiresPhotoOnFail ? 'Upload photo (required)' : 'Upload photo')}
+                        <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => handleEvidence(item.id, e)} hidden />
+                      </label>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          <label className="field"><span>Overall notes (optional)</span><textarea rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder="General observations..." /></label>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+function ReviewInspectionModal({ inspectionId, canReview, onClose, onToast }: { inspectionId: string; canReview: boolean; onClose: () => void; onToast: (msg: string) => void }) {
+  const [insp, setInsp] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [reviewNote, setReviewNote] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api('/api/v1/inspections/' + inspectionId)
+      .then(r => { setInsp(r.data); setLoading(false); })
+      .catch((e: any) => { setError(e.message); setLoading(false); });
+  }, [inspectionId]);
+
+  async function submitReview() {
+    setBusy(true); setError('');
+    try {
+      await api('/api/v1/inspections/' + inspectionId + '/review', { method: 'POST', body: { reviewNote } });
+      onToast('Inspection reviewed.');
+      onClose();
+    } catch (e: any) { setError(e.message); }
+    setBusy(false);
+  }
+
+  const RESULT_COLOR: Record<string, string> = { PASS: 'text-success', FAIL: 'text-danger' };
+
+  return (
+    <Modal title={insp ? 'Review: ' + insp.assetName : 'Inspection'} subtitle={insp?.templateName} onClose={onClose} wide
+      footer={<>
+        <button className="btn btn-outline" onClick={onClose}>Close</button>
+        {canReview && insp?.status === 'SUBMITTED' && <button className="btn btn-primary" disabled={busy} onClick={submitReview}>{busy ? 'Saving...' : 'Mark as Reviewed'}</button>}
+      </>}>
+      {error && <Alert kind="error">{error}</Alert>}
+      {loading ? <Loading /> : !insp ? null : (
+        <div className="form-stack">
+          <div className="info-grid">
+            <div><span>Asset</span><strong>{insp.assetName}</strong></div>
+            <div><span>Template</span><strong>{insp.templateName}</strong></div>
+            <div><span>Assigned to</span><strong>{insp.assignedToName || '—'}</strong></div>
+            <div><span>Submitted</span><strong>{insp.submittedAt ? formatDateTime(insp.submittedAt) : '—'}</strong></div>
+            <div><span>Overall result</span><strong className={RESULT_COLOR[insp.overallResult] || ''}>{insp.overallResult || '—'}</strong></div>
+            {insp.workOrderId && <div><span>Work order created</span><strong className="text-warning">Yes (failed items)</strong></div>}
+          </div>
+          {insp.notes && <div className="sub-card"><h4>Inspector notes</h4><p>{insp.notes}</p></div>}
+          <div className="sub-card">
+            <h4>Checklist responses</h4>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>#</th><th>Check</th><th>Response</th><th>Comment</th></tr></thead>
+                <tbody>
+                  {(insp.responses || []).map((r: any, idx: number) => (
+                    <tr key={r.id} className={r.response === 'FAIL' ? 'text-danger' : ''}>
+                      <td>{idx + 1}</td>
+                      <td>{r.question}</td>
+                      <td><strong>{r.response}</strong></td>
+                      <td>{r.comment || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          {canReview && insp.status === 'SUBMITTED' && (
+            <label className="field"><span>Review note</span><textarea rows={2} value={reviewNote} onChange={e => setReviewNote(e.target.value)} placeholder="Optional supervisor notes..." /></label>
+          )}
+          {insp.reviewNote && <div className="sub-card"><h4>Supervisor note</h4><p>{insp.reviewNote}</p><div className="muted small">Reviewed by {insp.reviewedByName} · {formatDateTime(insp.reviewedAt)}</div></div>}
+        </div>
+      )}
+    </Modal>
   );
 }
 
